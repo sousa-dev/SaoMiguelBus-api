@@ -30,6 +30,35 @@ class OpenMeteoError(Exception):
     """Open-Meteo API failure."""
 
 
+class OpenMeteoUnavailable(OpenMeteoError):
+    """Transient failure (timeout, connection error, HTTP 429 or 5xx): worth retrying later."""
+
+
+# Open-Meteo answers 503 "The service is overloaded" under load; 429 is its rate limit.
+_TRANSIENT_STATUSES = frozenset({429, 500, 502, 503, 504})
+
+
+def _raise_for_status(response, label: str) -> None:
+    if response.ok:
+        return
+    logger.warning('%s HTTP %s: %s', label, response.status_code, response.text[:500])
+    exc_type = OpenMeteoUnavailable if response.status_code in _TRANSIENT_STATUSES else OpenMeteoError
+    raise exc_type(f'Open-Meteo HTTP {response.status_code}')
+
+
+def _get(url: str, params: dict[str, str], label: str):
+    try:
+        return requests.get(url, params=params, timeout=OPEN_METEO_TIMEOUT)
+    except (requests.Timeout, requests.ConnectionError) as exc:
+        # Upstream slow or unreachable: an outage, not a bug. No traceback, so it is not
+        # reported to AIssue as a new error each time; callers decide whether to retry.
+        logger.warning('%s unavailable: %s', label, exc)
+        raise OpenMeteoUnavailable(str(exc)) from exc
+    except requests.RequestException as exc:
+        logger.exception('%s failed', label)
+        raise OpenMeteoError(str(exc)) from exc
+
+
 @dataclass(frozen=True)
 class Coord:
     latitude: float
@@ -51,15 +80,8 @@ def fetch_forecast(coords: list[Coord]) -> list[dict[str, Any]]:
     }
     url = f'{OPEN_METEO_BASE_URL}/forecast'
 
-    try:
-        response = requests.get(url, params=params, timeout=OPEN_METEO_TIMEOUT)
-    except requests.RequestException as exc:
-        logger.exception('Open-Meteo request failed')
-        raise OpenMeteoError(str(exc)) from exc
-
-    if not response.ok:
-        logger.warning('Open-Meteo HTTP %s: %s', response.status_code, response.text[:500])
-        raise OpenMeteoError(f'Open-Meteo HTTP {response.status_code}')
+    response = _get(url, params, 'Open-Meteo request')
+    _raise_for_status(response, 'Open-Meteo')
 
     try:
         payload = response.json()
@@ -91,15 +113,8 @@ def fetch_hourly(coord: Coord, *, forecast_days: int) -> dict[str, Any]:
     }
     url = f'{OPEN_METEO_BASE_URL}/forecast'
 
-    try:
-        response = requests.get(url, params=params, timeout=OPEN_METEO_TIMEOUT)
-    except requests.RequestException as exc:
-        logger.exception('Open-Meteo hourly request failed')
-        raise OpenMeteoError(str(exc)) from exc
-
-    if not response.ok:
-        logger.warning('Open-Meteo hourly HTTP %s: %s', response.status_code, response.text[:500])
-        raise OpenMeteoError(f'Open-Meteo HTTP {response.status_code}')
+    response = _get(url, params, 'Open-Meteo hourly request')
+    _raise_for_status(response, 'Open-Meteo hourly')
 
     try:
         payload = response.json()

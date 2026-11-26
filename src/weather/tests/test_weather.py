@@ -89,6 +89,40 @@ class OpenMeteoClientTestCase(TestCase):
         self.assertEqual(fetch_forecast([]), [])
 
     @patch('weather.open_meteo_client.requests.get')
+    def test_fetch_forecast_overloaded_is_transient(self, mock_get):
+        from weather.open_meteo_client import OpenMeteoUnavailable, fetch_forecast
+
+        for status in (429, 503):
+            mock_get.return_value.ok = False
+            mock_get.return_value.status_code = status
+            mock_get.return_value.text = '{"error":true,"reason":"The service is overloaded"}'
+            with self.assertRaises(OpenMeteoUnavailable):
+                fetch_forecast([Coord(37.74, -25.67)])
+
+    @patch('weather.open_meteo_client.requests.get')
+    def test_fetch_forecast_client_error_is_not_transient(self, mock_get):
+        from weather.open_meteo_client import OpenMeteoUnavailable, fetch_forecast
+
+        mock_get.return_value.ok = False
+        mock_get.return_value.status_code = 400
+        mock_get.return_value.text = 'bad request'
+        with self.assertRaises(OpenMeteoError) as ctx:
+            fetch_forecast([Coord(37.74, -25.67)])
+        self.assertNotIsInstance(ctx.exception, OpenMeteoUnavailable)
+
+    @patch('weather.open_meteo_client.requests.get')
+    def test_fetch_forecast_timeout_is_transient_and_not_logged_as_error(self, mock_get):
+        import requests
+
+        from weather.open_meteo_client import OpenMeteoUnavailable, fetch_forecast
+
+        mock_get.side_effect = requests.ReadTimeout('read timed out')
+        with self.assertLogs('weather.open_meteo_client', level='WARNING') as logs:
+            with self.assertRaises(OpenMeteoUnavailable):
+                fetch_forecast([Coord(37.74, -25.67)])
+        self.assertIsNone(logs.records[0].exc_info)
+
+    @patch('weather.open_meteo_client.requests.get')
     def test_fetch_forecast_http_error(self, mock_get):
         mock_get.return_value.ok = False
         mock_get.return_value.status_code = 500
