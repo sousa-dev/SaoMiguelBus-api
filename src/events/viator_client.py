@@ -66,6 +66,11 @@ def _request(
             json=json_body,
             timeout=VIATOR_TIMEOUT,
         )
+    except (requests.Timeout, requests.ConnectionError) as exc:
+        # Upstream slow or unreachable: an outage, not a bug, and the caller already
+        # degrades. Logged without a traceback so each blip is not reported to AIssue.
+        logger.warning('Viator unavailable: %s %s: %s', method, path, exc)
+        raise ViatorError(str(exc)) from exc
     except requests.RequestException as exc:
         logger.exception('Viator request failed: %s %s', method, path)
         raise ViatorError(str(exc)) from exc

@@ -140,6 +140,12 @@ def fetch_gmaps_directions(
         if response.status_code != 200:
             return {'warning': 'NA'}, response.status_code
         return response.json(), 200
+    except (requests.Timeout, requests.ConnectionError) as exc:
+        # Upstream slow or unreachable: an outage, not a bug, and the caller already
+        # degrades. Logged without a traceback so each blip is not reported to AIssue.
+        # Only the exception type: its text can carry the request URL, and with it the API key.
+        logger.warning('GMaps proxy upstream unavailable: %s', type(exc).__name__)
+        return {'warning': 'NA'}, 500
     except requests.RequestException:
         logger.exception('GMaps proxy failed')
         return {'warning': 'NA'}, 500

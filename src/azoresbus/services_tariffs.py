@@ -121,6 +121,11 @@ def sync_tariffs(island) -> dict:
         response = requests.get(
             url, timeout=TARIFFS_TIMEOUT, headers=request_headers,
         )
+    except (requests.Timeout, requests.ConnectionError) as exc:
+        # Upstream slow or unreachable: an outage, not a bug, and the caller already
+        # degrades. Logged without a traceback so each blip is not reported to AIssue.
+        logger.warning('tariffs upstream unavailable: %s', exc)
+        raise TariffsError(str(exc)) from exc
     except requests.RequestException as exc:
         logger.exception('tariffs fetch failed')
         raise TariffsError(str(exc)) from exc
