@@ -28,6 +28,15 @@ Remote kill switch for native store rating prompts, stored on **`AppReleaseConfi
 - **Live toggle:** Django admin → **App release configs** → **In-app review** → `in_app_review_enabled`. Takes effect on next bootstrap fetch (client cache ~5 min).
 - Migration: `0015_appreleaseconfig_in_app_review_enabled.py`. New rows default to disabled.
 
+## Error monitoring (AIssue — shipped)
+
+Errors go to [AIssue](https://aissue.dev), domain **São Miguel Bus API** (https://aissue.dev/app/domains/16). Settings: `AISSUE_*` in `src/src/settings.py` (see `src/src/.env.example`).
+
+- **Off** unless `AISSUE_DSN` is set, and while `DEBUG=True` (unless `AISSUE_LOG_IN_DEBUG=True`). Set the DSN in the Dokploy env; all Compose services read it.
+- **Web:** `aissue.middleware.AIssueMiddleware` (last in `MIDDLEWARE`) reports unhandled view errors; the `aissue` handler in `LOGGING` reports anything logged with an exception (`logger.exception`, `django.request` 500s).
+- **Celery** (`src/celery.py`) and **MCP** (`mcp_server/asgi.py`) never load Django middleware: they call `src/aissue_setup.init_aissue()`. Celery also reports `task_failure` and re-adds the log handler Celery strips from the root logger; MCP wraps the ASGI app in `aissue.asgi.AIssueMiddleware`.
+- `AISSUE_RELEASE` = deployed git SHA lets AI analyses read the exact deployed code.
+
 ---
 
 ## New backend (djast / boilerplate)

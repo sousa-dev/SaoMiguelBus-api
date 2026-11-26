@@ -580,6 +580,48 @@ CACHES = {
 }
 #### END OF CACHE CONFIGURATION ####
 
+### AIssue error monitoring (https://aissue.dev) ###
+# Web requests: AIssueMiddleware. Celery + MCP: src/aissue_setup.init_aissue().
+# Reporting is off without AISSUE_DSN and while DEBUG=True (unless AISSUE_LOG_IN_DEBUG=True).
+AISSUE_DSN = config('AISSUE_DSN', default='')
+AISSUE_ENABLED = bool(AISSUE_DSN) and config('AISSUE_ENABLED', default=True, cast=bool)
+AISSUE_ENVIRONMENT = config('AISSUE_ENVIRONMENT', default='development' if DEBUG else 'production')
+# Deployed git commit SHA; empty -> auto-detected from common CI/hosting variables.
+AISSUE_RELEASE = config('AISSUE_RELEASE', default='') or None
+AISSUE_LOG_IN_DEBUG = config('AISSUE_LOG_IN_DEBUG', default=False, cast=bool)
+# Last in the list = first to see a view's exception.
+MIDDLEWARE.append('aissue.middleware.AIssueMiddleware')
+
+# Also report errors the code catches and logs (logger.exception / exc_info=True). The console
+# handlers reproduce Django's default output, which a root handler would otherwise replace.
+LOGGING = {
+    'version': 1,
+    'disable_existing_loggers': False,
+    'filters': {
+        'require_debug_true': {'()': 'django.utils.log.RequireDebugTrue'},
+        'require_debug_false': {'()': 'django.utils.log.RequireDebugFalse'},
+    },
+    'handlers': {
+        'console': {'class': 'logging.StreamHandler', 'level': 'WARNING'},
+        'django_console_debug': {
+            'class': 'logging.StreamHandler', 'level': 'INFO', 'filters': ['require_debug_true'],
+        },
+        'django_console': {
+            'class': 'logging.StreamHandler', 'level': 'WARNING', 'filters': ['require_debug_false'],
+        },
+        'aissue': {'class': 'aissue.logging.AIssueHandler', 'level': 'ERROR'},
+    },
+    'loggers': {
+        'django': {
+            'handlers': ['django_console_debug', 'django_console', 'aissue'],
+            'level': 'INFO',
+            'propagate': False,
+        },
+    },
+    'root': {'handlers': ['console', 'aissue'], 'level': 'WARNING'},
+}
+#### END OF AISSUE CONFIGURATION ####
+
 import warnings
 
 if 'YOUR_SECRET_KEY' in SECRET_KEY:

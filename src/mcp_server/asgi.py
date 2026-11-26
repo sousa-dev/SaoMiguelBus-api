@@ -27,6 +27,8 @@ from mcp_server.middleware import (  # noqa: E402
     RateLimitMiddleware,
 )
 from mcp_server.server import mcp  # noqa: E402
+from aissue.asgi import AIssueMiddleware  # noqa: E402
+from src.aissue_setup import init_aissue  # noqa: E402
 
 
 async def health(request):
@@ -60,8 +62,13 @@ def build_application():
     # one page that explains how to use that token invisible behind a bare 401.
     # Everything else (the real MCP protocol traffic, /mcp/health) still goes
     # through Bearer auth, host validation, and rate limiting unchanged.
-    return HumanLandingMiddleware(
-        BearerTokenMiddleware(HostValidationMiddleware(RateLimitMiddleware(app)))
+    # AIssueMiddleware wraps everything so any unhandled error in the stack is reported
+    # (it uses the client started by init_aissue() and re-raises).
+    init_aissue()
+    return AIssueMiddleware(
+        HumanLandingMiddleware(
+            BearerTokenMiddleware(HostValidationMiddleware(RateLimitMiddleware(app)))
+        )
     )
 
 
