@@ -95,6 +95,13 @@ def _request(path: str, *, not_found: type[AzoresbusTrackingError]) -> Any:
         response = requests.get(
             url, timeout=AZORESBUS_TRACKING_TIMEOUT, headers=headers,
         )
+    except (requests.Timeout, requests.ConnectionError) as exc:
+        # The upstream (or the Pi proxy in front of it) being slow or down is an
+        # outage, not a bug: callers serve the stale snapshot or a 502 and record
+        # the outage. Logged without a traceback so each blip is not reported to
+        # AIssue as a new error.
+        logger.warning('azoresbus tracking upstream unavailable url=%s: %s', url, exc)
+        raise AzoresbusTrackingError(str(exc)) from exc
     except requests.RequestException as exc:
         logger.exception('azoresbus tracking request failed url=%s', url)
         raise AzoresbusTrackingError(str(exc)) from exc

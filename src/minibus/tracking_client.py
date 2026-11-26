@@ -87,6 +87,13 @@ def _request_json(
             timeout=MINIBUS_TRACKING_TIMEOUT,
             headers=_tracking_headers() if headers is None else headers,
         )
+    except (requests.Timeout, requests.ConnectionError) as exc:
+        # The upstream (or the Pi proxy in front of it) being slow or down is an
+        # outage, not a bug: callers serve the stale snapshot or a 502 and record
+        # the outage. Logged without a traceback so each blip is not reported to
+        # AIssue as a new error.
+        logger.warning('Minibus tracking upstream unavailable url=%s: %s', url, exc)
+        raise MinibusTrackingError(str(exc)) from exc
     except requests.RequestException as exc:
         logger.exception('Minibus tracking request failed url=%s', url)
         raise MinibusTrackingError(str(exc)) from exc

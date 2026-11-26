@@ -132,3 +132,40 @@ class ProxiedRequestTests(SimpleTestCase):
             mock_get.call_args.args[0],
             'http://10.0.0.1:8081/publicapi/locations/11010934',
         )
+
+
+class TrackingClientLoggingTestCase(SimpleTestCase):
+    """AIssue #18009: an upstream timeout is an outage the caller already handles
+    (stale snapshot or 502), so it must not be logged with a traceback -- the
+    AIssue log handler reports exactly those records as errors."""
+
+    @patch('minibus.tracking_client.requests.get')
+    def test_timeout_is_logged_without_traceback(self, mock_get):
+        mock_get.side_effect = requests.ReadTimeout('Read timed out. (read timeout=10)')
+
+        with self.assertLogs('minibus.tracking_client', level='WARNING') as logs:
+            with self.assertRaises(MinibusTrackingError):
+                fetch_fleet_locations()
+
+        self.assertEqual([r.levelname for r in logs.records], ['WARNING'])
+        self.assertIsNone(logs.records[0].exc_info)
+
+    @patch('minibus.tracking_client.requests.get')
+    def test_connection_error_is_logged_without_traceback(self, mock_get):
+        mock_get.side_effect = requests.ConnectionError('connection refused')
+
+        with self.assertLogs('minibus.tracking_client', level='WARNING') as logs:
+            with self.assertRaises(MinibusTrackingError):
+                fetch_fleet_locations()
+
+        self.assertIsNone(logs.records[0].exc_info)
+
+    @patch('minibus.tracking_client.requests.get')
+    def test_other_request_errors_are_still_reported(self, mock_get):
+        mock_get.side_effect = requests.exceptions.InvalidURL('bad url')
+
+        with self.assertLogs('minibus.tracking_client', level='ERROR') as logs:
+            with self.assertRaises(MinibusTrackingError):
+                fetch_fleet_locations()
+
+        self.assertIsNotNone(logs.records[0].exc_info)
