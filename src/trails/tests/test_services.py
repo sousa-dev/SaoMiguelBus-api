@@ -147,6 +147,54 @@ class TrailsServicesTestCase(TestCase):
         self.assertEqual(totals['pois_created'], 1)
 
     @patch('trails.services.fetch_udata_dataset')
+    def test_wms_only_dataset_raises_no_vector_data(self, mock_dataset):
+        from trails.services import NoVectorData, fetch_dataset_geojson
+
+        mock_dataset.return_value = {'resources': [
+            {'id': 'r1', 'format': 'wms', 'url': 'https://example.test/qgis_mapserv.fcgi?service=WMS'},
+        ]}
+        with self.assertRaises(NoVectorData):
+            fetch_dataset_geojson('653b211336fa4dbc2b1529cb')
+
+    @patch('trails.services._download_geojson_url')
+    @patch('trails.services.fetch_udata_dataset')
+    def test_failed_vector_download_is_not_no_vector_data(self, mock_dataset, mock_download):
+        from trails.services import NoVectorData, fetch_dataset_geojson
+
+        mock_dataset.return_value = {'resources': [
+            {'id': 'r1', 'format': 'wms', 'url': 'https://example.test/wms'},
+            {'id': 'r2', 'format': 'geojson', 'url': 'https://example.test/pois.geojson'},
+        ]}
+        mock_download.side_effect = Exception('HTTP 503')
+        with self.assertRaises(ValueError) as ctx:
+            fetch_dataset_geojson('dataset')
+        self.assertNotIsInstance(ctx.exception, NoVectorData)
+
+    @patch('trails.services.fetch_udata_dataset')
+    @patch('trails.visitazores_sync.sync_visitazores_trails_for_island')
+    def test_wms_only_poi_dataset_is_skipped_without_reporting(self, mock_trails, mock_dataset):
+        """AIssue #18007: the PIT dataset is WMS-only, so every Azores island's sync logged a
+        traceback (reported to AIssue) for a condition re-running can never fix."""
+        mock_trails.return_value = {'created': 1, 'updated': 0, 'skipped': 0}
+        mock_dataset.return_value = {'resources': [
+            {'id': 'r1', 'format': 'wms', 'url': 'https://example.test/wms'},
+        ]}
+        with self.assertLogs('trails.services', level='WARNING') as logs:
+            totals = sync_open_data_for_island(self.island)
+
+        self.assertEqual(totals['trails_created'], 1)
+        self.assertEqual(totals['pois_created'], 0)
+        self.assertFalse([r for r in logs.records if r.levelname == 'ERROR' or r.exc_info])
+
+    @patch('trails.services.fetch_dataset_geojson')
+    @patch('trails.visitazores_sync.sync_visitazores_trails_for_island')
+    def test_unexpected_poi_failure_is_still_reported(self, mock_trails, mock_fetch):
+        mock_trails.return_value = {'created': 0, 'updated': 0, 'skipped': 0}
+        mock_fetch.side_effect = ValueError('No fetchable GeoJSON for dataset x: HTTP 503')
+        with self.assertLogs('trails.services', level='ERROR'):
+            sync_open_data_for_island(self.island)
+
+    @patch('trails.services.fetch_udata_dataset')
     def test_fetch_dataset_geojson_http_error(self, mock_dataset):
         mock_dataset.side_effect = Exception('503')
         with self.assertRaises(Exception):

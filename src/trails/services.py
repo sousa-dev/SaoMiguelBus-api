@@ -349,11 +349,18 @@ def _download_geojson_url(url: str) -> dict[str, Any]:
     return _normalize_feature_collection(response.json())
 
 
+class NoVectorData(ValueError):
+    """The resource or dataset publishes no vector download (e.g. it is WMS-only).
+
+    A property of the upstream dataset rather than a failure: re-running cannot fix it.
+    """
+
+
 def fetch_resource_geojson(resource: dict[str, Any]) -> dict[str, Any]:
     fmt = str(resource.get('format') or '').upper()
     url = str(resource.get('url') or '').strip()
     if not url:
-        raise ValueError('Resource missing URL')
+        raise NoVectorData('Resource missing URL')
 
     if fmt in {'GEOJSON', 'JSON'} or url.lower().endswith(('.geojson', '.json')):
         return _download_geojson_url(url)
@@ -362,9 +369,9 @@ def fetch_resource_geojson(resource: dict[str, Any]) -> dict[str, Any]:
         return _arcgis_mapserver_geojson(url)
 
     if fmt == 'WMS':
-        raise ValueError(f'WMS-only resource has no vector download: {url[:80]}')
+        raise NoVectorData(f'WMS-only resource has no vector download: {url[:80]}')
 
-    raise ValueError(f'Unsupported resource format: {fmt or "unknown"}')
+    raise NoVectorData(f'Unsupported resource format: {fmt or "unknown"}')
 
 
 def fetch_dataset_geojson(dataset_id: str) -> dict[str, Any]:
@@ -376,12 +383,15 @@ def fetch_dataset_geojson(dataset_id: str) -> dict[str, Any]:
 
     collections: list[dict[str, Any]] = []
     errors: list[str] = []
+    download_failed = False
     for resource in resources:
         if not isinstance(resource, dict):
             continue
         try:
             collections.append(fetch_resource_geojson(resource))
         except Exception as exc:
+            if not isinstance(exc, NoVectorData):
+                download_failed = True
             errors.append(str(exc))
             logger.warning(
                 'trails resource fetch skipped dataset=%s resource=%s: %s',
@@ -392,7 +402,10 @@ def fetch_dataset_geojson(dataset_id: str) -> dict[str, Any]:
 
     if not collections:
         detail = '; '.join(errors[:3]) if errors else 'no vector resources'
-        raise ValueError(f'No fetchable GeoJSON for dataset {dataset_id}: {detail}')
+        # A vector resource that failed to download is a real failure; a dataset that only
+        # publishes a map service (dados.gov.pt PIT, 653b2113..., is WMS-only) is not.
+        exc_type = ValueError if download_failed else NoVectorData
+        raise exc_type(f'No fetchable GeoJSON for dataset {dataset_id}: {detail}')
 
     return _merge_feature_collections(collections)
 
@@ -532,6 +545,9 @@ def sync_open_data_for_island(island: Island) -> dict[str, int]:
         totals['pois_created'] += poi_counts['created']
         totals['pois_updated'] += poi_counts['updated']
         totals['skipped'] += poi_counts['skipped']
+    except NoVectorData as exc:
+        # Expected while the POI dataset is WMS-only: nothing to import, nothing to report.
+        logger.warning('poi sync skipped for island=%s: %s', island.key, exc)
     except Exception:
         logger.exception('poi sync skipped for island=%s (best-effort)', island.key)
 
