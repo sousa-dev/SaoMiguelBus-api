@@ -36,6 +36,10 @@ django-axes==6.5.1
 
 ## For Celery background tasks
 celery[redis]==5.4.0
+# Pin kombu: celery 5.4 allows any kombu <6, and kombu 5.7 requires redis-py >= 6.1 at runtime,
+# while celery[redis] 5.4 caps redis below 6. An unpinned build pulled kombu 5.7 and the
+# worker/beat crashed on connect (VersionMismatch). Bump kombu, redis and celery together.
+kombu==5.6.2
 django-celery-beat==2.7.0
 redis==5.2.1
 
