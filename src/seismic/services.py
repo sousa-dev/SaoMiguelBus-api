@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import logging
+import time
 from datetime import timedelta
 from typing import Any
 
 import requests
+from django.core.cache import cache
 from django.db.models import Count
 from django.utils import timezone
 from django.utils.dateparse import parse_datetime
@@ -24,7 +26,20 @@ DEFAULT_LOOKBACK_DAYS = 30
 # Island.radius_km is transit-local (~50); seismic covers the whole archipelago.
 SEISMIC_MIN_RADIUS_KM = 400
 KM_PER_DEGREE_LAT = 111.0
-REQUEST_TIMEOUT_SECONDS = 30
+# (connect, read). EMSC normally answers in under a second; a slow answer is retried below.
+REQUEST_TIMEOUT_SECONDS = (5, 20)
+# EMSC answers HTTP 502 intermittently (about half of all requests on 2026-12-05/06, any
+# format) and sometimes stalls: a retry a few seconds later usually succeeds.
+_TRANSIENT_STATUSES = frozenset({429, 500, 502, 503, 504})
+RETRY_DELAYS_SECONDS = (2, 5, 10)
+# Transient failures are logged as warnings only. Once an island has had no successful sync
+# for this long, every further failed run is reported as an error.
+STALE_REPORT_AFTER = timedelta(hours=6)
+_FAILING_SINCE_KEY = 'seismic:failing_since:{key}'
+
+
+class SeismicUnavailable(Exception):
+    """EMSC still failing transiently (timeout, connection error, HTTP 429/5xx) after retries."""
 
 
 def _km_to_degrees(km: float) -> float:
@@ -104,11 +119,31 @@ def build_fdsn_params(island: Island) -> dict[str, str]:
     }
 
 
+def _get_with_retries(params: dict[str, str]) -> requests.Response:
+    """GET the FDSN endpoint, retrying transient failures. Raises SeismicUnavailable after the last."""
+    attempts = len(RETRY_DELAYS_SECONDS) + 1
+    for attempt in range(1, attempts + 1):
+        try:
+            response = requests.get(FDSN_EVENT_URL, params=params, timeout=REQUEST_TIMEOUT_SECONDS)
+        except (requests.Timeout, requests.ConnectionError) as exc:
+            reason = type(exc).__name__
+        else:
+            if response.status_code not in _TRANSIENT_STATUSES:
+                response.raise_for_status()  # any other 4xx/5xx is a real error: report it
+                return response
+            reason = f'HTTP {response.status_code}'
+        if attempt == attempts:
+            raise SeismicUnavailable(f'EMSC {reason} after {attempts} attempts')
+        delay = RETRY_DELAYS_SECONDS[attempt - 1]
+        logger.info('EMSC %s (attempt %s/%s), retrying in %ss', reason, attempt, attempts, delay)
+        time.sleep(delay)
+    raise AssertionError('unreachable')
+
+
 def fetch_events_for_island(island: Island) -> list[dict[str, Any]]:
     """Fetch parsed event dicts from EMSC for one island."""
     params = build_fdsn_params(island)
-    response = requests.get(FDSN_EVENT_URL, params=params, timeout=REQUEST_TIMEOUT_SECONDS)
-    response.raise_for_status()
+    response = _get_with_retries(params)
     if response.status_code == 204 or not response.content.strip():
         return []
     payload = response.json()
@@ -131,9 +166,13 @@ def sync_events_for_island(island: Island) -> dict[str, int]:
     counts = {'created': 0, 'updated': 0, 'skipped': 0}
     try:
         rows = fetch_events_for_island(island)
+    except SeismicUnavailable as exc:
+        _note_unavailable(island, exc)
+        raise
     except Exception:
         logger.exception('seismic sync failed for island=%s', island.key)
         raise
+    cache.delete(_FAILING_SINCE_KEY.format(key=island.key))
 
     with for_island(island):
         for row in rows:
@@ -160,6 +199,18 @@ def sync_events_for_island(island: Island) -> dict[str, int]:
     return counts
 
 
+def _note_unavailable(island: Island, exc: SeismicUnavailable) -> None:
+    """Log an EMSC outage: a warning (not sent to AIssue) until it has lasted STALE_REPORT_AFTER."""
+    key = _FAILING_SINCE_KEY.format(key=island.key)
+    now = timezone.now()
+    cache.add(key, now.isoformat(), timeout=int(timedelta(days=7).total_seconds()))
+    since = parse_datetime(cache.get(key) or '') or now
+    if now - since >= STALE_REPORT_AFTER:
+        logger.error('seismic sync failing for island=%s since %s: %s', island.key, since.isoformat(), exc)
+    else:
+        logger.warning('seismic sync skipped for island=%s, EMSC unavailable: %s', island.key, exc)
+
+
 def _islands_for_sync(*, island_key: str | None) -> list[Island]:
     if island_key:
         return list(Island.objects.filter(key=island_key))
@@ -170,12 +221,17 @@ def _islands_for_sync(*, island_key: str | None) -> list[Island]:
     ]
 
 
-def sync_all_events(*, island_key: str | None = None) -> dict[str, int]:
+def sync_all_events(*, island_key: str | None = None) -> dict[str, Any]:
     """Sync EMSC events for configured islands."""
-    totals = {'islands': 0, 'created': 0, 'updated': 0, 'skipped': 0}
+    totals: dict[str, Any] = {'islands': 0, 'created': 0, 'updated': 0, 'skipped': 0, 'unavailable': []}
     for island in _islands_for_sync(island_key=island_key):
         totals['islands'] += 1
-        counts = sync_events_for_island(island)
+        try:
+            counts = sync_events_for_island(island)
+        except SeismicUnavailable:
+            # Already logged; the next hourly run catches up (it re-reads the last 30 days).
+            totals['unavailable'].append(island.key)
+            continue
         totals['created'] += counts['created']
         totals['updated'] += counts['updated']
         totals['skipped'] += counts['skipped']
