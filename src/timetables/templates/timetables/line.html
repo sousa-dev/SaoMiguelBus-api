@@ -1,0 +1,23 @@
+{% extends "timetables/base.html" %}
+{% block main %}
+<p class="crumbs"><a href="{{ locale.root }}">{{ texts.timetables }}</a></p>
+<h1>{{ heading }}</h1>
+<p class="lede">{{ description }}</p>
+<p><a class="btn" href="{{ map_path }}" data-umami-event="timetable-cta-click" data-umami-event-target="line">{{ line_button }}</a></p>
+
+{% for itinerary in itineraries %}
+<section>
+  <h2>{% if itinerary.route_path %}<a href="{{ itinerary.route_path }}">{{ itinerary.heading }}</a>{% else %}{{ itinerary.heading }}{% endif %}</h2>
+  <p>{{ texts.passes }}: {{ itinerary.towns|join:", " }}.</p>
+  <div class="times"><table>
+    <thead><tr><th scope="col">{{ texts.leaves }}</th><th scope="col">{{ texts.arrives }}</th><th scope="col">{{ texts.duration }}</th><th scope="col">{{ texts.from_stop }}</th><th scope="col">{{ texts.to_stop }}</th></tr></thead>
+    {% for day in itinerary.days %}<tbody>
+    <tr><th scope="rowgroup" colspan="5">{{ day.label }} <span class="meta">{{ day.note }}</span></th></tr>
+    {% for row in day.rows %}<tr><td class="time">{{ row.departure.leaves }}</td><td class="time">{{ row.departure.arrives }}</td><td class="wide">{{ row.duration }}</td><td class="stop">{{ row.departure.start_stop }}</td><td class="stop">{{ row.departure.end_stop }}</td></tr>
+    {% endfor %}</tbody>{% endfor %}
+  </table></div>
+  <details><summary>{{ itinerary.stops_label }}</summary><ol>{% for stop in itinerary.stops %}<li>{{ stop }}</li>{% endfor %}</ol></details>
+</section>
+{% endfor %}
+<p class="note">{{ texts.dates_note }}</p>
+{% endblock %}

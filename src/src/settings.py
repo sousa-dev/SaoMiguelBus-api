@@ -51,6 +51,7 @@ apps = [
     ('assistant', True),
     ('mcp_server', True),
     ('hubblog', True),
+    ('timetables', True),
 ]
 
 import os

@@ -306,6 +306,11 @@ def _titlecase_only(text: str) -> str:
     )
 
 
+def titlecase(text: str) -> str:
+    """An upstream name that is all capitals, as a person would write it."""
+    return _titlecase_only(text)
+
+
 def _canonicalize_fragment(text: str) -> str:
     """Expand abbreviations and title-case one side of the parentheses."""
     tokens = _join_apostrophes(text.translate(_APOSTROPHES).split())

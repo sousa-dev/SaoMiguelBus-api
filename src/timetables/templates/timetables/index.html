@@ -1,0 +1,11 @@
+{% extends "timetables/base.html" %}
+{% block main %}
+<h1>{{ title }}</h1>
+<p class="lede">{{ description }}</p>
+{% for group in groups %}
+<h2>{{ texts.routes_from }} {{ group.start }}</h2>
+<ul class="links">{% for link in group.links %}<li><a href="{{ link.path }}">{{ link.label }}</a></li>{% endfor %}</ul>
+{% endfor %}
+<h2>{{ texts.all_lines }}</h2>
+<ul class="links">{% for line in lines %}<li><a href="{{ line.path }}"><strong>{{ line.code }}</strong> {{ line.name }}</a></li>{% endfor %}</ul>
+{% endblock %}

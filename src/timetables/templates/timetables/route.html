@@ -1,0 +1,40 @@
+{% extends "timetables/base.html" %}
+{% block main %}
+<p class="crumbs"><a href="{{ locale.root }}">{{ texts.timetables }}</a></p>
+<h1>{{ heading }}</h1>
+<p class="lede">{{ description }}</p>
+<p>{{ texts.lines }}: {% for line in lines %}<a href="{{ line.path }}">{{ line.code }}</a>{% if not forloop.last %}, {% endif %}{% endfor %}</p>
+
+<aside class="cta">
+  <h2>{{ texts.check_title }}</h2>
+  <p>{{ texts.check_text }}</p>
+  <a class="btn" href="{{ search_path }}" data-umami-event="timetable-cta-click" data-umami-event-target="search">{{ check_button }}</a>
+</aside>
+
+{% for day in days %}
+<section>
+  <h2>{{ day.label }}</h2>
+  <p class="note">{{ day.summary }} {{ day.note }}</p>
+  {% if day.rows %}
+  <div class="times"><table>
+    <thead><tr><th scope="col">{{ texts.leaves }}</th><th scope="col">{{ texts.arrives }}</th><th scope="col">{{ texts.line }}</th><th scope="col">{{ texts.duration }}</th><th scope="col">{{ texts.from_stop }}</th><th scope="col">{{ texts.to_stop }}</th></tr></thead>
+    <tbody>
+    {% for row in day.rows %}<tr><td class="time">{{ row.departure.leaves }}</td><td class="time">{{ row.departure.arrives }}</td><td><a href="{{ row.line_path }}">{{ row.departure.line }}</a></td><td class="wide">{{ row.duration }}</td><td class="stop">{{ row.departure.start_stop }}</td><td class="stop">{{ row.departure.end_stop }}</td></tr>
+    {% endfor %}</tbody>
+  </table></div>
+  {% endif %}
+</section>
+{% endfor %}
+<p class="note" style="margin-top: 1rem">{{ texts.dates_note }}</p>
+
+{% if day_trips %}
+<h2>{{ texts.day_trip_title }}</h2>
+<ul class="plain">{% for text in day_trips %}<li>{{ text }}</li>{% endfor %}</ul>
+{% endif %}
+
+{% if return_path %}<p><a class="btn btn-secondary" href="{{ return_path }}" data-umami-event="timetable-nav-click" data-umami-event-target="return" data-umami-event-location="route">{{ return_label }}</a></p>{% endif %}
+{% if others %}
+<h2>{{ other_title }}</h2>
+<ul class="links">{% for link in others %}<li><a href="{{ link.path }}">{{ link.label }}</a></li>{% endfor %}</ul>
+{% endif %}
+{% endblock %}

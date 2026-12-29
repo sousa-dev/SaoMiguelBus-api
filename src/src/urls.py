@@ -64,6 +64,9 @@ if 'assistant' in settings.INSTALLED_APPS:
 if 'mcp_server' in settings.INSTALLED_APPS and settings.MCP_ENABLED:
     urlpatterns.append(path('api/v3/mcp', include('mcp_server.urls_v3')))
 
+if 'timetables' in settings.INSTALLED_APPS:
+    urlpatterns.append(path('', include('timetables.urls')))
+
 if 'hubblog' in settings.INSTALLED_APPS:
     urlpatterns.append(path('', include('hubblog.urls')))
 

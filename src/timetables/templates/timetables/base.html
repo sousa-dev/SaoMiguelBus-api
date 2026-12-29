@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="{{ locale.code }}">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>{{ title }} · {{ site_name }}</title>
+    <meta name="description" content="{{ description }}" />
+    {% if noindex %}<meta name="robots" content="noindex, follow" />{% else %}<meta name="robots" content="index, follow, max-snippet:-1" />{% endif %}
+    {% if canonical %}<link rel="canonical" href="{{ canonical }}" />{% endif %}
+    {% for link in alternates %}<link rel="alternate" hreflang="{{ link.hreflang }}" href="{{ link.href }}" />
+    {% endfor %}<link rel="icon" type="image/png" href="/favicon.png" />
+    <link rel="apple-touch-icon" href="/logo.png" />
+    <meta name="theme-color" content="#218732" />
+    <meta property="og:site_name" content="{{ site_name }}" />
+    <meta property="og:title" content="{{ title }}" />
+    <meta property="og:description" content="{{ description }}" />
+    <meta property="og:type" content="website" />
+    <meta property="og:locale" content="{{ locale.og_locale }}" />
+    {% if canonical %}<meta property="og:url" content="{{ canonical }}" />{% endif %}
+    <meta property="og:image" content="{{ og_image }}" />
+    <meta name="twitter:card" content="summary" />
+    {% if json_ld %}<script type="application/ld+json">{{ json_ld }}</script>{% endif %}
+    {% include "hubblog/_style.html" %}
+    <style>
+      .crumbs { font-size: 0.9rem; margin: 0 0 1rem; }
+      .links { display: flex; flex-wrap: wrap; gap: 0.5rem; margin: 0.75rem 0 1.5rem; padding: 0; list-style: none; }
+      .links a { display: block; padding: 0.45rem 0.85rem; border: 1px solid var(--border); border-radius: 999px; background: var(--surface); color: var(--text); font-size: 0.95rem; text-decoration: none; }
+      .links a:hover { border-color: var(--accent); }
+      .times { overflow-x: auto; border: 1px solid var(--border); border-radius: 14px; background: var(--surface); }
+      .times table { width: 100%; border-collapse: collapse; font-size: 0.95rem; line-height: 1.45; }
+      .times th, .times td { padding: 0.6rem 0.8rem; text-align: left; vertical-align: top; border-top: 1px solid var(--border); }
+      .times thead th { border-top: 0; font-size: 0.82rem; color: var(--muted); white-space: nowrap; }
+      .times .time { font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
+      .times .wide { white-space: nowrap; }
+      .note { color: var(--muted); font-size: 0.95rem; margin: 0 0 0.75rem; }
+      .plain { max-width: 70ch; padding-left: 1.2rem; }
+      details { margin: 1rem 0; }
+      summary { cursor: pointer; font-weight: 600; }
+      .cta { margin-inline: 0; }
+      @media (max-width: 640px) { .times .stop { min-width: 9.5rem; } }
+    </style>
+  </head>
+  <body>
+    <header class="site">
+      <div class="wrap">
+        <a class="brand" href="/" data-umami-event="timetable-nav-click" data-umami-event-target="home" data-umami-event-location="header">
+          <img src="/logo.png" alt="" width="36" height="36" />
+          <span>{{ site_name }}</span>
+        </a>
+        <nav>
+          <a href="{{ locale.root }}" data-umami-event="timetable-nav-click" data-umami-event-target="index" data-umami-event-location="header">{{ texts.timetables }}</a>
+          <a href="{{ locale.blog.root }}" data-umami-event="timetable-nav-click" data-umami-event-target="blog" data-umami-event-location="header">{{ texts.blog_heading }}</a>
+          <a href="{{ other_path }}" hreflang="{{ other.code }}" lang="{{ other.code }}" title="{{ texts.other_language }}" data-umami-event="language-switch" data-umami-event-to="{{ other.code }}" data-umami-event-location="timetables">{{ other.label }}</a>
+        </nav>
+      </div>
+    </header>
+
+    <main class="wrap">{% block main %}{% endblock %}</main>
+
+    <footer class="site">
+      <div class="wrap">
+        <span>{{ texts.unofficial }}</span>
+        <a href="/terms.html">{{ texts.terms }}</a>
+        <a href="/privacy.html">{{ texts.privacy }}</a>
+      </div>
+    </footer>
+    {% if umami_website_id %}{% include "hubblog/_tracking.html" %}{% endif %}
+  </body>
+</html>
