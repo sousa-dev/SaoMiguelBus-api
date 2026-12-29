@@ -98,9 +98,9 @@ class BuildAreaIndexRealDataTests(SimpleTestCase):
 
     def test_real_area_count_and_coverage(self):
         self.assertEqual(len(self.names), 814)
-        self.assertEqual(len(self.index), 79)
+        self.assertEqual(len(self.index), 84)
         covered = sum(len(ids) for ids in self.index.values())
-        self.assertEqual(covered, 778)
+        self.assertEqual(covered, 794)
 
     def test_capelas_has_37_members(self):
         key = 'capelas'  # folded -- see test_area_index_keys_are_folded
@@ -140,25 +140,16 @@ class BuildAreaIndexRealDataTests(SimpleTestCase):
         self.assertEqual(largest_key, 'arrifes')
         self.assertEqual(len(self.index['arrifes']), 47)
 
-    def test_single_member_areas_are_excluded(self):
-        """17 keys have exactly one parenthetical member -- no grouping benefit."""
-        # A single-member key would have to come from a name that has no sibling
-        # sharing its prefix; none of those appear as index keys.
-        singleton_examples = ['achadinha (burguete)', 'algarvia (pico da vara)']
-        for name in singleton_examples:
-            key = derive_area_key(name.upper())
-            self.assertIsNotNone(key)
-            self.assertNotIn(key.lower(), self.index)
-
-    def test_collision_excluded_areas_are_absent(self):
-        """AFLITOS, VÁRZEA, ACHADINHA, ALGARVIA, RIBEIRA FUNDA all collide with a
-        real bare stop of that exact name -- excluded so the string "Aflitos"
-        keeps meaning exactly one thing (98-style: only apply where it works).
-        Checked in FOLDED form, since that's the domain the index actually
-        keys on -- the raw accented string is never a key either way, so
-        asserting against it would pass trivially and prove nothing."""
-        for excluded in ('aflitos', 'varzea', 'achadinha', 'algarvia', 'ribeira funda'):
-            self.assertNotIn(excluded, self.index)
+    def test_a_stop_named_like_its_village_belongs_to_it(self):
+        """AFLITOS, VÁRZEA, ACHADINHA, ALGARVIA and RIBEIRA FUNDA each have a
+        stop called just by the village's name. That stop used to keep the name
+        for itself and hide the others."""
+        by_name = {stop.name: stop.id for stop in self.stops}
+        for name in ('Aflitos', 'Várzea', 'Achadinha', 'Algarvia', 'Ribeira Funda'):
+            with self.subTest(name=name):
+                members = self.index[clean_string(name)]
+                self.assertIn(by_name[name], members)
+                self.assertGreaterEqual(len(members), 2)
 
     def test_area_index_keys_are_folded(self):
         """The lookup side (`resolve_stop_ids`) folds the query via
@@ -176,29 +167,32 @@ class BuildAreaIndexRealDataTests(SimpleTestCase):
         by_id = {stop.id: stop.name for stop in self.stops}
         for key, member_ids in self.index.items():
             for stop_id in member_ids:
-                raw_key = derive_area_key(by_id[stop_id])
-                self.assertIsNotNone(raw_key)
+                raw_key = derive_area_key(by_id[stop_id]) or by_id[stop_id]
                 self.assertEqual(
                     clean_string(raw_key), key,
                     f'stop {by_id[stop_id]!r} does not belong under {key!r}',
                 )
 
 
-class CollisionExclusionTests(SimpleTestCase):
-    """Small, hand-built fixtures -- isolates the exclusion rule from the real
-    dataset's incidental size."""
+class VillageMembershipTests(SimpleTestCase):
+    """Small, hand-built fixtures -- isolates the rule from the real dataset's
+    incidental size."""
 
-    def test_a_bare_stop_blocks_its_own_area_key(self):
+    def test_a_bare_stop_joins_its_village(self):
         stops = fake_stops(['AFLITOS', 'AFLITOS (ESCOLA)', 'AFLITOS (IGREJA)'])
-        index = build_area_index(stops)
-        self.assertNotIn('aflitos', index)
+        self.assertEqual(build_area_index(stops)['aflitos'], {stop.id for stop in stops})
 
-    def test_the_exclusion_is_accent_and_case_folded(self):
+    def test_one_landmark_and_the_bare_stop_are_a_village(self):
+        self.assertEqual(len(build_area_index(fake_stops(['ACHADINHA', 'ACHADINHA (CENTRO)']))['achadinha']), 2)
+
+    def test_a_bare_stop_joins_whatever_its_accents_and_case(self):
         stops = fake_stops(['Água Retorta', 'AGUA RETORTA (PORTO)', 'AGUA RETORTA (PRAIA)'])
-        index = build_area_index(stops)
-        self.assertNotIn('agua retorta', index)
+        self.assertEqual(len(build_area_index(stops)['agua retorta']), 3)
 
-    def test_without_a_colliding_bare_stop_the_area_forms_normally(self):
+    def test_a_bare_stop_alone_is_not_a_village(self):
+        self.assertEqual(build_area_index(fake_stops(['AGRILOJA'])), {})
+
+    def test_landmarks_alone_form_a_village(self):
         stops = fake_stops(['CAPELAS (IGREJA)', 'CAPELAS (MOAGEM)'])
         index = build_area_index(stops)
         self.assertIn('capelas', index)

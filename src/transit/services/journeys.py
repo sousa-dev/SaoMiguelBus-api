@@ -419,7 +419,6 @@ def search_journeys(
     start_time: str,
     dataset: str | None = None,
     max_transfers: int = MAX_SUPPORTED_TRANSFERS,
-    widen: bool = False,
 ) -> list[Journey] | None:
     """Direct rides and one-transfer itineraries, ranked. `None` on a bad query.
 
@@ -457,10 +456,8 @@ def search_journeys(
         if dataset == DATASET_AZORESBUS else None
     )
 
-    origin_ids = resolve_stop_ids(dataset, origin_cleaned, area_index, widen=widen)
-    destination_ids = resolve_stop_ids(
-        dataset, destination_cleaned, area_index, widen=widen,
-    )
+    origin_ids = resolve_stop_ids(dataset, origin_cleaned, area_index)
+    destination_ids = resolve_stop_ids(dataset, destination_cleaned, area_index)
     if not origin_ids or not destination_ids:
         return []
 

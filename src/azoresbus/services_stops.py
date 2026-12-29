@@ -322,17 +322,14 @@ def merge_area_aliases(
 def build_area_index(stops: Iterable) -> dict[str, set[int]]:
     """Map a FOLDED village key to the ids of every stop sharing it.
 
-    Two rules, both load-bearing:
+    A stop named exactly like the village belongs to it too: `Ponta Garça` is
+    one pole of a village of 41, and a rider who types that name means the
+    village. It used to be the other way round -- the lone stop kept the name
+    and the village was not offered -- which showed 2 buses where 14 run.
 
-      - Only keys with 2+ members are offered. A single stop whose name happens
-        to have a "(" suffix gains nothing from being called an "area" -- the
-        existing exact/prefix stop lookup already finds it.
-      - A key is dropped entirely if some OTHER stop's name, exactly and on its
-        own, equals that key once folded. Resolution is purely string-based --
-        there is no way for "Aflitos" to mean "the one bare stop" from one tap
-        and "the whole village" from another -- so where that ambiguity would
-        exist, the area is not offered and the bare stop keeps its existing,
-        precise, unchanged behaviour (98-style: only where it works).
+    Only villages with 2+ stops are offered. A single stop whose name happens
+    to have a "(" suffix gains nothing from being called an "area" -- the
+    existing exact/prefix stop lookup already finds it.
 
     Keys are folded with `clean_string` -- the SAME fold `resolve_stop_ids`
     applies to the incoming query -- because a dict lookup is exact: a raw,
@@ -343,16 +340,13 @@ def build_area_index(stops: Iterable) -> dict[str, set[int]]:
     each would look like a lone, sub-2 singleton and both would be dropped.
     """
     groups: dict[str, set[int]] = defaultdict(set)
-    bare_folded_names: set[str] = set()
+    bare: dict[str, set[int]] = defaultdict(set)
     for stop in stops:
         key = derive_area_key(stop.name)
         if key:
             groups[clean_string(key)].add(stop.id)
         else:
-            bare_folded_names.add(clean_string(stop.name))
+            bare[clean_string(stop.name)].add(stop.id)
 
-    return {
-        key: members
-        for key, members in groups.items()
-        if len(members) >= 2 and key not in bare_folded_names
-    }
+    villages = {key: members | bare.get(key, set()) for key, members in groups.items()}
+    return {key: members for key, members in villages.items() if len(members) >= 2}

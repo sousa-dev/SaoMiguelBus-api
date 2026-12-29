@@ -1,8 +1,8 @@
 """Village-level search: "Capelas -> Ponta Delgada" without naming a landmark.
 
 `search_routes` unions every stop sharing a village's name prefix when the
-query matches that village exactly (folded) and no real stop's own exact name
-collides with it (`azoresbus/services_stops.py:build_area_index`). AzoresBus
+query matches that village exactly (folded), a stop named just like the village
+included (`azoresbus/services_stops.py:build_area_index`). AzoresBus
 only -- legacy has no `NAME (LANDMARK)` convention, so `area_index` is `None`
 there and the path is never touched.
 
@@ -141,10 +141,9 @@ class AreaUnionTests(AreaSearchFixture):
         self.assertEqual((results[0]['start'], results[0]['end']), ('07h00', '07h30'))
 
 
-class CollisionExclusionEndToEndTests(AreaSearchFixture):
-    """AFLITOS-shaped: a real bare stop plus several prefixed siblings. Exact
-    match must win, never the union -- there is no way to distinguish the two
-    from the query string alone."""
+class VillageWithItsOwnStopTests(AreaSearchFixture):
+    """PONTA GARÇA-shaped: a stop named just like the village, plus its
+    landmarks. The name means all of them."""
 
     def setUp(self):
         super().setUp()
@@ -152,15 +151,26 @@ class CollisionExclusionEndToEndTests(AreaSearchFixture):
         self.aflitos_a = self._stop('AFLITOS (ESCOLA)')
         self.aflitos_b = self._stop('AFLITOS (IGREJA)')
         self.destination = self._stop('PONTA DELGADA (ALFÂNDEGA)')
-
-    def test_the_bare_stop_alone_is_matched_not_the_union(self):
-        on_bare = self._trip([(self.bare, '07:00'), (self.destination, '07:30')])
+        self._trip([(self.bare, '07:00'), (self.destination, '07:30')])
         self._trip([(self.aflitos_a, '09:00'), (self.destination, '09:30')])
+        self._trip([(self.aflitos_b, '11:00'), (self.destination, '11:30')])
 
+    def test_the_name_finds_every_stop_of_the_village(self):
         results = self._search('Aflitos', 'Ponta Delgada', dataset=DATASET_AZORESBUS)
+        self.assertEqual(sorted(r['start'] for r in results), ['07h00', '09h00', '11h00'])
 
-        self.assertEqual(len(results), 1)
-        self.assertEqual(results[0]['id'], on_bare.id)
+    def test_journeys_agree(self):
+        response = self.client.get('/api/v3/transit/journeys', {
+            'origin': 'aflitos', 'destination': 'Ponta Delgada', 'day': 'weekday',
+            'start': '00h00', 'dataset': DATASET_AZORESBUS,
+        }, **HEADERS)
+        self.assertEqual(
+            [j['start'] for j in response.json()['journeys']], ['07h00', '09h00', '11h00'],
+        )
+
+    def test_naming_a_landmark_still_means_that_one_stop(self):
+        results = self._search('Aflitos (Escola)', 'Ponta Delgada', dataset=DATASET_AZORESBUS)
+        self.assertEqual([r['start'] for r in results], ['09h00'])
 
 
 class LegacyDatasetUnaffectedTests(AreaSearchFixture):

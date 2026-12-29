@@ -196,7 +196,6 @@ def resolve_stop_by_name(dataset: str, name: str) -> Stop | None:
 
 def resolve_stop_ids(
     dataset: str, cleaned: str, area_index: dict[str, set[int]] | None,
-    *, widen: bool = False,
 ) -> set[int]:
     """By id, not fuzzy substring, resolving to a SET of one or more stops.
 
@@ -204,10 +203,10 @@ def resolve_stop_ids(
     matched a trip that only serves LAGOA DO FOGO (02 §3.4).
 
     Precedence, in order:
-      1. An exact `cleaned_name` match always wins. This is what keeps a
-         village-shaped exact stop (e.g. a bare "Aflitos") behaving exactly as
-         it did before areas existed -- `area_index` never even contains a key
-         that collides with a real stop's exact name (`build_area_index`).
+      1. An exact `cleaned_name` match. When that stop is named just like its
+         village ("Ponta Garça"), the whole village answers, that stop
+         included (`build_area_index`). Naming a landmark -- "Ponta Garça
+         (Igreja)" -- still means that one stop.
       2. A `StopAlias` match -- a name this stop USED to have, before
          canonicalization rewrote it. Sits above the area branch because an
          alias names exactly one stop, so resolving it to a whole village
@@ -222,19 +221,12 @@ def resolve_stop_ids(
          space (`name_match.equivalent_ids`). Last, so it can only answer a
          query that used to find nothing.
 
-    `widen` is the second try after a search found nothing. Six villages also
-    have a stop called just by the village's name, and rule 1 lets that one
-    stop hide the rest: "Ponta Garça" is one pole out of 41. Widening adds the
-    village's other stops to it, and changes nothing for any other name.
-
     Never returns `None`; an unresolved query is an empty set.
     """
     exact = Stop.objects.filter(dataset=dataset, cleaned_name=cleaned).first()
     if exact:
-        if widen and dataset == DATASET_AZORESBUS:
-            return {exact.id, *Stop.objects.filter(
-                dataset=dataset, cleaned_name__startswith=f'{cleaned} (',
-            ).values_list('id', flat=True)}
+        if area_index is not None and cleaned in area_index:
+            return set(area_index[cleaned])
         return {exact.id}
 
     alias = StopAlias.objects.filter(
@@ -259,20 +251,6 @@ def resolve_stop_ids(
 def _places(dataset: str, area_index: dict[str, set[int]] | None):
     return build_places(
         Stop.objects.filter(dataset=dataset).only('id', 'name'), area_index,
-    )
-
-
-def names_can_widen(*, origin: str, destination: str, dataset: str) -> bool:
-    """Whether either name is a lone stop hiding its village (see `resolve_stop_ids`)."""
-    if dataset != DATASET_AZORESBUS:
-        return False
-    names = {clean_string(normalize_origin(origin)), clean_string(destination)}
-    return any(
-        Stop.objects.filter(dataset=dataset, cleaned_name=name).exists()
-        and Stop.objects.filter(
-            dataset=dataset, cleaned_name__startswith=f'{name} (',
-        ).exists()
-        for name in names if name
     )
 
 
@@ -349,7 +327,6 @@ def search_routes(
     full: bool = False,
     prefix: bool = False,
     dataset: str | None = None,
-    widen: bool = False,
 ) -> list[dict] | None:
     origin = normalize_origin(origin)
     if not origin or not destination:
@@ -384,10 +361,8 @@ def search_routes(
         if dataset == DATASET_AZORESBUS else None
     )
 
-    origin_ids = resolve_stop_ids(dataset, origin_cleaned, area_index, widen=widen)
-    destination_ids = resolve_stop_ids(
-        dataset, destination_cleaned, area_index, widen=widen,
-    )
+    origin_ids = resolve_stop_ids(dataset, origin_cleaned, area_index)
+    destination_ids = resolve_stop_ids(dataset, destination_cleaned, area_index)
     if not origin_ids or not destination_ids:
         return []
 
