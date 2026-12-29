@@ -73,6 +73,15 @@ class HolidayGuardTests(SimpleTestCase):
             )
 
 
+class UpcomingHolidayTests(SimpleTestCase):
+    def test_only_upcoming_holidays_are_read(self):
+        """Regression: the first three of the YEAR were taken, all in the past."""
+        today = date(2026, 12, 29)
+        may_17 = date(2027, 5, 17)
+        sample = build_sample(today=today, holidays=HOLIDAYS | {may_17})
+        self.assertEqual(sample.holiday_dates, [date(2027, 1, 1), may_17])
+
+
 class DataFloorTests(SimpleTestCase):
     def test_nothing_is_sampled_below_the_floor(self):
         """98 B1: 2026-07-25 and 07-26 return []; 07-27 is the first real date."""
@@ -144,11 +153,11 @@ class BudgetTests(SimpleTestCase):
         self.assertLess(len(incremental.all_dates), len(full.all_dates))
 
     def test_a_full_sample_fits_the_request_budget(self):
-        """57 routes x dates + ~1,300 details must stay under the 4,000 cap."""
+        """57 routes x dates + ~1,450 details must stay under the 4,000 cap."""
         for today in (date(2026, 9, 9), date(2026, 12, 29), date(2027, 4, 20)):
             full = build_sample(today=today, holidays=HOLIDAYS, full=True)
-            self.assertLessEqual(len(full.rule_dates), 20)
-            self.assertLess(57 * len(full.all_dates) + 1300, 3600)
+            self.assertLessEqual(len(full.rule_dates), 23)
+            self.assertLess(57 * len(full.all_dates) + 1450, 3800)
 
     def test_dates_are_unique_and_sorted(self):
         sample = build_sample(

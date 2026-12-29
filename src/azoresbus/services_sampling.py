@@ -36,6 +36,11 @@ SUMMER_MONTHS = (7, 8)
 # How far ahead the sentinel probe looks for a service change.
 SENTINEL_WEEKS = (4, 8)
 
+# Holidays do not behave alike: on 1 January 2027 the operator runs nothing, on
+# Good Friday a Sunday timetable, on 17 May 2027 a normal weekday. Each upcoming
+# one is read, never assumed.
+MAX_HOLIDAYS = 7
+
 # Twice the weekly sync interval, so one failed run leaves no uncovered day.
 DAILY_DAYS = 14
 
@@ -122,7 +127,7 @@ def build_sample(
     today: date,
     holidays: set[date] | None = None,
     full: bool = False,
-    horizon_days: int = 120,
+    horizon_days: int = 150,
 ) -> DateSample:
     """Compute the dates this run should fetch.
 
@@ -147,8 +152,8 @@ def build_sample(
     # does not know about when the sync compares journey sets.
     horizon = today + timedelta(days=horizon_days)
     sample.holiday_dates = sorted(
-        day for day in holidays if DATA_FLOOR <= day <= horizon
-    )[:3]
+        day for day in holidays if max(today, DATA_FLOOR) <= day <= horizon
+    )[:MAX_HOLIDAYS]
 
     # Forward probe: the mechanism that replaces the term calendar we do not
     # have. A change in a sentinel line's journey set schedules a re-derivation.
