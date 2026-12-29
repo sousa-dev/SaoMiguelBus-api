@@ -306,6 +306,18 @@ def transfer_minutes_between(alight, board) -> int:
     )
 
 
+def _names_can_widen(origin: str, destination: str, dataset: str | None) -> bool:
+    from tenancy.services import get_active_island
+    from transit.services.schedule_phase import resolve_dataset
+    from transit.services.search import names_can_widen
+
+    return names_can_widen(
+        origin=origin,
+        destination=destination,
+        dataset=dataset or resolve_dataset(get_active_island()),
+    )
+
+
 def search_journeys_v3(
     *,
     origin: str,
@@ -351,6 +363,17 @@ def search_journeys_v3(
     )
     if journeys is None:
         return None
+    widen = not journeys and _names_can_widen(origin, destination, dataset)
+    if widen:
+        journeys = search_journeys(
+            origin=origin,
+            destination=destination,
+            day=day,
+            start_time=start_time,
+            dataset=dataset,
+            max_transfers=max_transfers,
+            widen=True,
+        ) or []
 
     service_type, _ = resolve_service_day(day)
     payload = {
@@ -368,6 +391,7 @@ def search_journeys_v3(
             start_time=start_time,
             dataset=dataset,
             max_transfers=MAX_SUPPORTED_TRANSFERS,
+            widen=widen,
         ) or []
         payload['transfersAvailable'] = sum(
             1 for journey in with_transfers if journey.transfers > 0
@@ -400,5 +424,16 @@ def search_transit_v3(
     )
     if routes is None:
         return None
+    if not routes and _names_can_widen(origin, destination, dataset):
+        routes = search_routes(
+            origin=origin,
+            destination=destination,
+            day=day,
+            start_time=start_time,
+            full=False,
+            prefix=True,
+            dataset=dataset,
+            widen=True,
+        ) or []
     routes.sort(key=lambda item: item['start'])
     return serialize_search_results(routes)

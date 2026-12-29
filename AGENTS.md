@@ -193,7 +193,7 @@ Read-side, **AUTH_KEY-protected** endpoints (via `X-Auth-Key` header or `?key=`)
 - Returns `{origin, destination, maxTransfers, journeys: [{id, transfers, start, end, durationMinutes, waitMinutes, typeOfDay, legs}]}`. `legs` alternates `kind: "ride"` and `kind: "transfer"`; ride legs carry `tripId`, `route`, `board`/`alight` (with `sequence`), a trimmed `stops` list, and `boarding`/`alighting` pole refs when upstream gave them (omitted, never null, on `legacy`).
 - **`maxTransfers=0`** restricts the answer to a single bus, for riders who will not change. Clamped to `[0, 1]`; a malformed value falls back to the default rather than 400-ing a search. The transfer scan is skipped entirely, not computed and filtered.
 - When `maxTransfers=0` returns **nothing**, the response also carries **`transfersAvailable`** — how many itineraries a change *would* find. That is what lets the app say "no direct bus, but 4 journeys with one change" and offer them, instead of guessing. Costs one extra scan, only on a request that would otherwise answer "nothing"; absent whenever there is no honest number.
-- **"Did you mean ...?"** — when `/transit/journeys` or `/transit/search` finds nothing AND a name was not recognised, the payload carries `suggestions: {origin?: string[], destination?: string[]}` (up to 3 names search accepts, best first). The key is absent otherwise, so "no bus between these two real places" stays that. `transit/services/name_match.py` holds the split: the same name written another way ("ponta delgada hospital", "chá gorreana") resolves silently as the LAST step of `resolve_stop_ids`; a different-but-close name is only ever suggested. `SYNONYMS` there is for facts, not guesses.
+- **"Did you mean ...?"** — when `/transit/journeys` or `/transit/search` finds nothing AND a name was not recognised, the payload carries `suggestions: {origin?: string[], destination?: string[]}` (up to 3 names search accepts, best first). The key is absent otherwise, so "no bus between these two real places" stays that. `transit/services/name_match.py` holds the split: the same name written another way ("ponta delgada hospital", "chá gorreana") resolves silently as the LAST step of `resolve_stop_ids`; a different-but-close name is only ever suggested. When a village also has a stop with just its name (`Ponta Garça`), that stop answers alone; only if it finds nothing is the whole village searched (`widen`). `SYNONYMS` there is for facts, not guesses.
 - **`/transit/search` is otherwise unchanged.** Shipped builds have no leg concept and would render a two-bus journey as one bus, so only clients that understand `legs` call the new endpoint.
 - Bounded at **one transfer** (`transit/services/journeys.py`) — the network is hub-and-spoke through Ponta Delgada, so a second change buys almost no real journeys.
 - A change is allowed at the same stop or one within `TRANSFER_RADIUS_M` (250 m), costing `MIN_TRANSFER_MINUTES` (5) plus walking time — `transit/services/transfer_points.py`. Same-line "transfers" are never emitted (that is one bus continuing).
@@ -520,6 +520,15 @@ Celery worker/beat containers use `celery-entrypoint.sh` (migrate only) — they
 - `.cursor/commands/` — `/new-app`, `/new-api-endpoint`, `/new-task`, …
 - `.cursor/agents/` — `djast-backend-engineer`, `djast-db-migrations-specialist`, …
 - `boilerplate/CLAUDE.md` — entry point until promoted to root
+
+### Public timetable pages (`timetables`)
+
+Server-rendered pages for search engines and visitors, proxied by the webapp's nginx to `saomiguelbus.com` like the blog: `/horarios` and `/en/bus` (index), `/<root>/<from>/<to>` (one per town pair), `/horarios/linha/<code>` and `/en/bus/line/<code>`, and `/horarios/sitemap.xml`.
+
+- `timetables/places.py` is the hand-picked list of town pairs. Add a pair only when it has direct buses and people look for it. A pair or line with no buses answers 404 and leaves the index and sitemap by itself.
+- Direct buses only, through the same `eligible_trips` and `select_pair` as search. Each day type is shown for one real, named, ordinary date: holidays and days with their own exceptions are skipped.
+- Page data is cached for 3 h; a schedule sync changes the cache key. No model, no migration.
+- The frame reuses `hubblog/_style.html` and `hubblog/_tracking.html` (same consent rules).
 
 ### RevenueCat webhook (mobile IAP)
 
