@@ -18,10 +18,11 @@ Endpoints:
 
 from __future__ import annotations
 
-from rest_framework import generics, permissions, status
+from rest_framework import generics, status
 from rest_framework.response import Response
 
 from blog.models import BlogPost, Category, Tag
+from blog.permissions import IsAdminOrReadOnly
 from blog.serializers import (
     BlogPostDetailSerializer,
     BlogPostListSerializer,
@@ -43,7 +44,7 @@ class PostListCreateView(generics.ListCreateAPIView):
         - ``sort``: sort field (default: ``-published_at``)
     """
 
-    permission_classes = [permissions.IsAuthenticatedOrReadOnly]
+    permission_classes = [IsAdminOrReadOnly]
 
     def get_serializer_class(self):
         if self.request.method == "POST":
@@ -72,7 +73,7 @@ class PostListCreateView(generics.ListCreateAPIView):
 class PostDetailView(generics.RetrieveUpdateDestroyAPIView):
     """Retrieve, update, or delete a blog post by slug."""
 
-    permission_classes = [permissions.IsAuthenticatedOrReadOnly]
+    permission_classes = [IsAdminOrReadOnly]
     lookup_field = "slug"
 
     def get_serializer_class(self):
@@ -96,7 +97,7 @@ class CategoryListCreateView(generics.ListCreateAPIView):
 
     queryset = Category.objects.all()
     serializer_class = CategorySerializer
-    permission_classes = [permissions.IsAuthenticatedOrReadOnly]
+    permission_classes = [IsAdminOrReadOnly]
 
 
 class TagListCreateView(generics.ListCreateAPIView):
@@ -104,4 +105,4 @@ class TagListCreateView(generics.ListCreateAPIView):
 
     queryset = Tag.objects.all()
     serializer_class = TagSerializer
-    permission_classes = [permissions.IsAuthenticatedOrReadOnly]
+    permission_classes = [IsAdminOrReadOnly]

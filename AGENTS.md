@@ -96,7 +96,9 @@ Docker Compose host mappings: `WEB_PORT`, `WEB_CONTAINER_PORT`, `DB_PORT_EXPOSE`
 
 **Reuse from boilerplate:** `stripe_payments`, `legal`, `user_management`, `documentation`, `shared`, `theme`
 
-**Disable for SMB:** `app`, `free_tools`, `landing_page` (optional: keep `blog` for SEO)
+**Disable for SMB:** `app`, `free_tools`, `landing_page`, `blog`
+
+The boilerplate `blog` app stays **off**: its bodies are raw HTML and it ignores future dates. The public blog is `hubblog`. (Its write API is staff-only since any visitor can register an account.)
 
 ### Viator tours (`events` app — shipped)
 
