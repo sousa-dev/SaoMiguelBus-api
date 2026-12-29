@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import datetime as _dt
+import hmac
 import logging
 
+from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.utils import timezone
 
@@ -12,11 +14,6 @@ from billing.models import Entitlement, Subscription
 
 logger = logging.getLogger(__name__)
 User = get_user_model()
-
-CREATION_VERIFICATION_CODE = (
-    'a1b2c3d4e5f6g7h8i9j0k1l2m3n4o5p6q7r8s9t0u1v2w3x4y5z6'
-    'a1b2c3d4e5f6g7h8i9j0k1l2m3n4o5p6q7r8s9t0u1v2w3x4y5z6'
-)
 
 # Must match the Expo client's `REVENUECAT_APP_USER_ID_PREFIX` in lib/revenuecat.ts.
 REVENUECAT_APP_USER_ID_PREFIX = 'smb_user_'
@@ -34,22 +31,41 @@ def normalize_email(email: str) -> str:
     return (email or '').strip().lower()
 
 
+def _creation_code_matches(provided: str | None) -> bool:
+    """Whether `provided` is the server-side secret that may create a subscription.
+
+    The code used to be a constant in this file, and the same constant shipped
+    in the legacy website's JavaScript, so anyone who read either could grant
+    Premium to any e-mail address. It now comes from the environment
+    (`LEGACY_SUBSCRIPTION_CREATION_CODE`) and creation is OFF while that is
+    unset, which is the default: the checkout that called this was retired with
+    the legacy website, and nothing shipped today sends a code.
+    """
+    expected = getattr(settings, 'LEGACY_SUBSCRIPTION_CREATION_CODE', '') or ''
+    if not expected or not isinstance(provided, str) or not provided:
+        return False
+    return hmac.compare_digest(provided.encode('utf-8'), expected.encode('utf-8'))
+
+
 def verify_subscription(
     *,
     email: str,
     create_subscription_code: str | None = None,
 ) -> dict:
     email = normalize_email(email)
-    if create_subscription_code and create_subscription_code == CREATION_VERIFICATION_CODE:
-        subscription, created = Subscription.objects.get_or_create(
-            email=email,
-            defaults={'is_active': True, 'verification_count': 0},
-        )
-        if not created and not subscription.is_active:
-            subscription.is_active = True
-            subscription.save(update_fields=['is_active', 'updated_at'])
-        if created:
-            logger.info('Created subscription for %s', email)
+    if create_subscription_code:
+        if _creation_code_matches(create_subscription_code):
+            subscription, created = Subscription.objects.get_or_create(
+                email=email,
+                defaults={'is_active': True, 'verification_count': 0},
+            )
+            if not created and not subscription.is_active:
+                subscription.is_active = True
+                subscription.save(update_fields=['is_active', 'updated_at'])
+            if created:
+                logger.info('Created subscription for %s', email)
+        else:
+            logger.warning('Refused a subscription creation attempt for %s', email)
 
     subscription = Subscription.objects.filter(email__iexact=email).first()
     if subscription:
@@ -108,8 +124,25 @@ def ensure_legacy_entitlement(user) -> Entitlement | None:
     return None
 
 
+def _grants_access(entitlement: Entitlement, now) -> bool:
+    """Whether this row is Premium right now.
+
+    An ACTIVE row counts until its period ends, or for ever when it has no end
+    (legacy and manual grants). A CANCELED row is a subscription that will not
+    renew: the customer has paid up to `current_period_end` and keeps Premium
+    until then. Without a known end there is nothing paid-for left to honour,
+    which is also how a manual grant is revoked.
+    """
+    end = entitlement.current_period_end
+    if entitlement.status == Entitlement.STATUS_ACTIVE:
+        return end is None or end > now
+    if entitlement.status == Entitlement.STATUS_CANCELED:
+        return end is not None and end > now
+    return False
+
+
 def resolve_entitlement(user) -> Entitlement | None:
-    """Return the highest-priority active premium entitlement for ``user``."""
+    """Return the highest-priority premium entitlement that grants access now."""
     if user is None or not getattr(user, 'is_authenticated', False):
         return None
     now = timezone.now()
@@ -117,14 +150,21 @@ def resolve_entitlement(user) -> Entitlement | None:
         e
         for e in Entitlement.objects.filter(
             user=user,
-            status=Entitlement.STATUS_ACTIVE,
+            status__in=[Entitlement.STATUS_ACTIVE, Entitlement.STATUS_CANCELED],
             tier=Entitlement.TIER_PREMIUM,
         )
-        if e.current_period_end is None or e.current_period_end > now
+        if _grants_access(e, now)
     ]
     if not candidates:
         return None
-    return max(candidates, key=lambda e: _SOURCE_PRIORITY.get(e.source, 0))
+    # At equal source priority, a renewing subscription beats one that is ending.
+    return max(
+        candidates,
+        key=lambda e: (
+            _SOURCE_PRIORITY.get(e.source, 0),
+            e.status == Entitlement.STATUS_ACTIVE,
+        ),
+    )
 
 
 def manage_via(entitlement: Entitlement | None) -> str:
@@ -198,6 +238,32 @@ def resolve_user_from_revenuecat_app_user_id(app_user_id: str | None):
     )
 
 
+# What each RevenueCat webhook event means for access. Source: RevenueCat's
+# "Event types and fields" and "Event flows" documentation.
+#
+# Access ends on EXPIRATION, and only there. A CANCELLATION is the customer
+# switching auto-renew off: "at the end of the billing cycle, an EXPIRATION
+# webhook is sent and entitlements are revoked". BILLING_ISSUE "doesn't mean
+# the subscription has expired", and for SUBSCRIPTION_PAUSED the instruction is
+# "don't revoke access on this event". PRODUCT_CHANGE "doesn't mean the new
+# subscription is in effect immediately"; the RENEWAL or INITIAL_PURCHASE sent
+# with it carries the real dates.
+_RC_GRANTING_EVENTS = frozenset({
+    'INITIAL_PURCHASE',
+    'RENEWAL',
+    'UNCANCELLATION',
+    'NON_RENEWING_PURCHASE',
+    'SUBSCRIPTION_EXTENDED',
+    'REFUND_REVERSED',
+    'TEMPORARY_ENTITLEMENT_GRANT',
+})
+_RC_NON_REVOKING_EVENTS = frozenset({
+    'BILLING_ISSUE',
+    'SUBSCRIPTION_PAUSED',
+    'PRODUCT_CHANGE',
+})
+
+
 def reconcile_revenuecat(event: dict) -> Entitlement | None:
     """Reconcile a RevenueCat webhook event into an Entitlement (future-IAP seam).
 
@@ -226,23 +292,59 @@ def reconcile_revenuecat(event: dict) -> Entitlement | None:
         platform = ''
 
     event_type = (event.get('type') or '').upper()
-    if event_type in {'CANCELLATION'}:
-        status_value = Entitlement.STATUS_CANCELED
-    elif event_type in {'EXPIRATION', 'SUBSCRIPTION_PAUSED', 'BILLING_ISSUE'}:
-        status_value = Entitlement.STATUS_EXPIRED
-    else:
-        status_value = Entitlement.STATUS_ACTIVE
+    expires_at = _datetime_from_ms(event.get('expiration_at_ms'))
+    existing = Entitlement.objects.filter(
+        user=user, source=Entitlement.SOURCE_REVENUECAT,
+    ).first()
 
+    if event_type in _RC_GRANTING_EVENTS:
+        status_value = Entitlement.STATUS_ACTIVE
+        period_end = expires_at
+    elif event_type == 'EXPIRATION':
+        status_value = Entitlement.STATUS_EXPIRED
+        period_end = expires_at or (existing.current_period_end if existing else None)
+    elif event_type == 'CANCELLATION':
+        if (event.get('cancel_reason') or '').upper() == 'CUSTOMER_SUPPORT':
+            # A refund: the money went back, so the access goes with it.
+            status_value = Entitlement.STATUS_EXPIRED
+        else:
+            # Auto-renew was switched off. The period already paid for stands,
+            # and `resolve_entitlement` honours it until `current_period_end`.
+            status_value = Entitlement.STATUS_CANCELED
+        period_end = expires_at or (existing.current_period_end if existing else None)
+    elif event_type in _RC_NON_REVOKING_EVENTS:
+        # RevenueCat: none of these ends access; only EXPIRATION does.
+        if existing is None:
+            return None
+        grace_end = _datetime_from_ms(event.get('grace_period_expiration_at_ms'))
+        if grace_end and (
+            existing.current_period_end is None or grace_end > existing.current_period_end
+        ):
+            # The store is retrying the charge and the customer keeps access
+            # until the grace period runs out.
+            existing.current_period_end = grace_end
+            existing.save(update_fields=['current_period_end', 'updated_at'])
+        return existing
+    else:
+        # TEST, TRANSFER, INVOICE_ISSUANCE, EXPERIMENT_ENROLLMENT, anything new.
+        # These say nothing about access, and treating an unknown event as a
+        # purchase handed out Premium with no end date.
+        logger.info('Ignoring RevenueCat event type=%s for user=%s', event_type, user.pk)
+        return existing
+
+    defaults = {
+        'email': normalize_email(user.email),
+        'tier': Entitlement.TIER_PREMIUM,
+        'status': status_value,
+        'external_id': str(app_user_id),
+        'current_period_end': period_end,
+    }
+    if platform or existing is None:
+        # An event without a store must not blank a platform already known.
+        defaults['platform'] = platform
     entitlement, _ = Entitlement.objects.update_or_create(
         user=user,
         source=Entitlement.SOURCE_REVENUECAT,
-        defaults={
-            'email': normalize_email(user.email),
-            'tier': Entitlement.TIER_PREMIUM,
-            'status': status_value,
-            'platform': platform,
-            'external_id': str(app_user_id),
-            'current_period_end': _datetime_from_ms(event.get('expiration_at_ms')),
-        },
+        defaults=defaults,
     )
     return entitlement

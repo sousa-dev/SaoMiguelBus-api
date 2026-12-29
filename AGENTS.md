@@ -412,7 +412,7 @@ The new backend exposes the **same URLs** the legacy webapp calls. Point `api.sa
 | `GET /api/v1/gmaps` | ✓ (needs `GOOGLE_MAPS_API_KEY`) |
 | `POST /api/v1/stat` | ✓ |
 | `GET /api/v1/ad`, `POST /api/v1/ad/click` | ✓ |
-| `POST /api/v1/subscription/verify/` | ✓ |
+| `POST /api/v1/subscription/verify/` | ✓ (verifies only; creating a subscription needs `LEGACY_SUBSCRIPTION_CREATION_CODE`, off by default) |
 
 Required env (`src/src/.env`):
 
@@ -526,6 +526,7 @@ Celery worker/beat containers use `celery-entrypoint.sh` (migrate only) — they
 - Client App User ID format: `smb_user_<django_user_pk>` (`billing.services.REVENUECAT_APP_USER_ID_PREFIX`). Anonymous `$RCAnonymousID:*` events are ignored (no backend entitlement until login transfer).
 - Configure in RevenueCat dashboard: webhook URL + secret; enable **transfer purchases to new App User ID** on the client side so anonymous purchases move to `smb_user_<id>` on login.
 - Required env: `REVENUECAT_WEBHOOK_SECRET` in `src/src/.env`.
+- **Access ends on `EXPIRATION` only.** A `CANCELLATION` means auto-renew was switched off: the row becomes `canceled` and `resolve_entitlement` keeps Premium until `current_period_end`. The one exception is a refund (`cancel_reason=CUSTOMER_SUPPORT`), which ends it at once. `BILLING_ISSUE`, `SUBSCRIPTION_PAUSED` and `PRODUCT_CHANGE` never revoke; a billing grace period extends `current_period_end`. Event types not listed in `billing/services.py` are ignored, never treated as a purchase.
 
 ---
 

@@ -529,6 +529,12 @@ APPLE_PRIVATE_KEY = config('APPLE_PRIVATE_KEY', default='').replace('\\n', '\n')
 # RevenueCat webhook shared secret (future IAP reconcile seam)
 REVENUECAT_WEBHOOK_SECRET = config('REVENUECAT_WEBHOOK_SECRET', default='')
 
+# Lets `POST /api/v1/subscription/verify/` CREATE a legacy e-mail subscription.
+# Empty (the default) switches creation off; verification of existing
+# subscriptions is unaffected. Set it only if a trusted server-side caller
+# needs to create one, and never ship the value to a browser or an app.
+LEGACY_SUBSCRIPTION_CREATION_CODE = config('LEGACY_SUBSCRIPTION_CREATION_CODE', default='')
+
 # Mobile app store release control (GET /api/v3/app/update-check)
 # Bootstrap defaults for AppReleaseConfig — live values are edited in Django admin.
 APP_RELEASE_IOS_VERSION = config('APP_RELEASE_IOS_VERSION', default='5.1.6')

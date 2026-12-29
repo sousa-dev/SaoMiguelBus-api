@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import hmac
+
 from django.conf import settings
 from django.views.decorators.csrf import csrf_exempt
 from rest_framework import status
@@ -30,7 +32,9 @@ def revenuecat_webhook(request: Request) -> Response:
     """
     secret = getattr(settings, 'REVENUECAT_WEBHOOK_SECRET', '')
     provided = request.headers.get('Authorization', '')
-    if not secret or provided != secret:
+    if not secret or not hmac.compare_digest(
+        provided.encode('utf-8'), secret.encode('utf-8'),
+    ):
         return Response({'error': 'unauthorized'}, status=status.HTTP_400_BAD_REQUEST)
 
     body = request.data if isinstance(request.data, dict) else {}
