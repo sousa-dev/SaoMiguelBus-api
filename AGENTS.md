@@ -526,7 +526,7 @@ Celery worker/beat containers use `celery-entrypoint.sh` (migrate only) — they
 Server-rendered pages for search engines and visitors, proxied by the webapp's nginx to `saomiguelbus.com` like the blog: `/horarios` and `/en/bus` (index), `/<root>/<from>/<to>` (one per town pair), `/horarios/linha/<code>` and `/en/bus/line/<code>`, and `/horarios/sitemap.xml`.
 
 - `timetables/places.py` is the hand-picked list of town pairs. Add a pair only when it has direct buses and people look for it. A pair or line with no buses answers 404 and leaves the index and sitemap by itself.
-- Direct buses only, through the same `eligible_trips` and `select_pair` as search. Each day type is shown for one real, named, ordinary date: holidays and days with their own exceptions are skipped.
+- Direct buses only, through the same `eligible_trips` as search and the same ride per trip as `/transit/journeys` (first stop in one village to last stop in the other). Each day type is shown for one real, named, ordinary date: holidays and days with their own exceptions are skipped.
 - Page data is cached for 3 h; a schedule sync changes the cache key. No model, no migration.
 - The frame reuses `hubblog/_style.html` and `hubblog/_tracking.html` (same consent rules).
 

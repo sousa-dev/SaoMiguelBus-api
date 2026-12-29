@@ -102,6 +102,22 @@ class RoutePageTests(TimetableTestCase):
             self.assertIn(expected, html)
         self.assertIn('2 direct buses, the first at 07:15 and the last at 15:15.', html)
 
+    def test_it_shows_the_same_ride_as_the_live_search(self):
+        """First stop of one village to the last stop of the other."""
+        hospital, hot_springs = self.stop('Ponta Delgada (Hospital)'), self.stop('Furnas (Águas Quentes)')
+        line = self.make_line('318', 'PONTA DELGADA - FURNAS')
+        self.trip(line, self.weekdays, (self.pdl, '09:00'), (hospital, '09:05'),
+                  (self.furnas, '10:20'), (hot_springs, '10:33'))
+        live = self.client.get('/api/v3/transit/journeys', {
+            'origin': 'Ponta Delgada', 'destination': 'Furnas', 'day': '2026-11-09',
+            'start': '08h30', 'dataset': DATASET_AZORESBUS,
+        }, HTTP_X_ISLAND=self.island.key).json()['journeys'][0]
+        self.assertEqual((live['start'], live['end']), ('09h00', '10h33'))
+        self.assertIn(
+            '<td class="time">09:00</td><td class="time">10:33</td>',
+            self.get('/en/bus/ponta-delgada/furnas'),
+        )
+
     def test_day_trip_uses_the_first_arrival_and_the_last_way_back(self):
         html = self.get('/en/bus/ponta-delgada/furnas')
         self.assertIn('reaches Furnas at 08:45 and the last one back leaves at 17:10', html)

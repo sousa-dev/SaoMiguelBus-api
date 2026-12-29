@@ -27,7 +27,7 @@ from transit.models import (
     StopTime,
     Trip,
 )
-from transit.services.matcher import absolute_minutes, elapsed_minutes, select_pair
+from transit.services.matcher import absolute_minutes, elapsed_minutes, valid_pairs
 from transit.services.schedule_phase import resolve_dataset, today_in_azores
 from transit.services.search import DAY_TYPE_TO_WEEKDAYS, eligible_trips
 from timetables.places import PAIRS, Town
@@ -57,7 +57,7 @@ def _cached(island, dataset: str, name: str, build):
         .order_by('-id').values_list('id', 'status').first()
     )
     key = ':'.join(map(str, (
-        'timetables', 1, island.key, dataset, today_in_azores(), *(imported or ()), name,
+        'timetables', 2, island.key, dataset, today_in_azores(), *(imported or ()), name,
     )))
     found = cache.get(key)
     if found is None:
@@ -140,10 +140,13 @@ def _direct(dataset, day_type, on_date, start_ids, end_ids) -> list[Departure]:
     for trip in trips:
         # The matcher sorts a queryset; hand it the prefetched rows instead.
         trip._matcher_stop_times = sorted(trip.stop_times.all(), key=lambda st: st.sequence)
-        pair = select_pair(trip, start_ids, end_ids)
-        if pair is None:
+        pairs = valid_pairs(trip, start_ids, end_ids)
+        if not pairs:
             continue
-        board, alight = pair
+        # First stop in one village to last stop in the other, the ride the live
+        # search shows (`journeys._span_rank`). A page must not promise a
+        # different arrival time than the app.
+        board, alight = min(pairs, key=lambda p: (p[0].sequence, -p[1].sequence))
         departure = Departure(
             line=trip.line.code,
             leaves=f'{board.departure_time:%H:%M}',
