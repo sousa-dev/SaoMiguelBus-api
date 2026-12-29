@@ -1,0 +1,10 @@
+<article class="card">
+  <a href="{{ card.path }}" data-umami-event="blog-post-open" data-umami-event-post="{{ card.slug }}" data-umami-event-location="{{ location }}">
+    {% if card.cover_url %}<img class="cover" src="{{ card.cover_url }}" alt="" loading="lazy" />{% else %}<span class="cover cover-empty"><img src="/logo.png" alt="" loading="lazy" /></span>{% endif %}
+    <div class="card-text">
+      <p class="meta"><time datetime="{{ card.published_at|date:'c' }}">{{ card.published_label }}</time> · {{ card.minutes }} {{ texts.minutes }}</p>
+      <h2>{{ card.title }}</h2>
+      <p class="summary">{{ card.summary }}</p>
+    </div>
+  </a>
+</article>

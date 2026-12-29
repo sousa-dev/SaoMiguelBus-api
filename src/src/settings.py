@@ -50,6 +50,7 @@ apps = [
     ('azoresbus', True),
     ('assistant', True),
     ('mcp_server', True),
+    ('hubblog', True),
 ]
 
 import os
@@ -165,6 +166,15 @@ MCP_AUTH_TOKEN = config('MCP_AUTH_TOKEN', default='')
 MCP_RATE_LIMIT = config('MCP_RATE_LIMIT', default='120/min')
 MCP_HOST = config('MCP_HOST', default='127.0.0.1')
 MCP_PORT = config('MCP_PORT', default=48001, cast=int)
+
+# SousaDev blog hub (hubblog app). An empty key turns the sync off.
+BLOG_HUB_URL = config('BLOG_HUB_URL', default='https://api.sousadev.com').strip().rstrip('/')
+BLOG_HUB_KEY = config('BLOG_HUB_KEY', default='').strip()
+# Umami on the blog pages, same website as the webapp (public id, not a secret; "off" disables it).
+UMAMI_WEBSITE_ID = config('UMAMI_WEBSITE_ID', default='6db13c4c-b545-4c53-81dd-ec663fc82552').strip()
+if UMAMI_WEBSITE_ID.lower() in ('off', 'none'):
+    UMAMI_WEBSITE_ID = ''
+UMAMI_DOMAINS = config('UMAMI_DOMAINS', default='saomiguelbus.com,www.saomiguelbus.com')
 
 if not DEBUG:
     SECURE_PROXY_SSL_HEADER = ('HTTP_X_FORWARDED_PROTO', 'https')

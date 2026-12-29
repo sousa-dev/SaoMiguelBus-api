@@ -22,7 +22,7 @@ class LoginRequiredMiddleware:
     those in ``EXCLUDED_PATH_PREFIXES`` are matched by prefix.
     """
 
-    EXCLUDED_EXACT_PATHS: list[str] = ["/"]
+    EXCLUDED_EXACT_PATHS: list[str] = ["/", "/blog", "/en/blog"]
     EXCLUDED_PATH_PREFIXES: list[str] = [
         "/media/",
         "/login",
@@ -30,6 +30,8 @@ class LoginRequiredMiddleware:
         "/payment",
         "/legal",
         "/blog/",
+        "/en/blog/",
+        "/api/blog-hub/",
         "/tools/",
     ]
 

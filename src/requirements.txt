@@ -9,6 +9,9 @@ django-allauth==0.63.3
 ## For docs app
 markdown2==2.5.0
 
+## For the public blog (hubblog): Markdown without raw HTML
+markdown-it-py==3.0.0
+
 ## For env variables
 python-decouple==3.8
 packaging==24.2

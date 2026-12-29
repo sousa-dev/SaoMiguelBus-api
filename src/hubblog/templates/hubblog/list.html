@@ -1,0 +1,24 @@
+{% extends "hubblog/base.html" %}
+{% block main %}
+<h1>{{ heading }}</h1>
+<p class="lede">{{ description }}</p>
+{% if filters %}
+<nav class="tags" aria-label="{{ texts.filter_label }}">
+  <a href="{{ locale.root }}"{% if tag is None %} aria-current="page"{% endif %} data-umami-event="blog-filter" data-umami-event-tag="all" data-umami-event-location="list">{{ texts.all_posts }}</a>
+  {% for filter in filters %}<a href="{{ filter.path }}"{% if filter.active %} aria-current="page"{% endif %} data-umami-event="blog-filter" data-umami-event-tag="{{ filter.label }}" data-umami-event-location="list">{{ filter.label }} <small>{{ filter.count }}</small></a>
+  {% endfor %}
+</nav>
+{% endif %}
+{% if cards %}
+<div class="cards">{% for card in cards %}{% include "hubblog/_card.html" with location="list" %}{% endfor %}</div>
+{% else %}
+<p>{{ texts.no_posts }}</p>
+{% endif %}
+{% if page.paginator.num_pages > 1 %}
+<nav class="pages" aria-label="{{ texts.pages_label }}">
+  {% if newer_path %}<a rel="prev" href="{{ newer_path }}" data-umami-event="blog-page-change" data-umami-event-to="{{ page.previous_page_number }}">← {{ texts.newer }}</a>{% endif %}
+  <span>{{ texts.page }} {{ page.number }} / {{ page.paginator.num_pages }}</span>
+  {% if older_path %}<a rel="next" href="{{ older_path }}" data-umami-event="blog-page-change" data-umami-event-to="{{ page.next_page_number }}">{{ texts.older }} →</a>{% endif %}
+</nav>
+{% endif %}
+{% endblock %}

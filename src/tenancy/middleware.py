@@ -20,6 +20,9 @@ _NON_TENANT_PATH_PREFIXES = (
     '/payment/',
     '/static/',
     '/media/',
+    '/blog',
+    '/en/blog',
+    '/api/blog-hub/',
 )
 
 

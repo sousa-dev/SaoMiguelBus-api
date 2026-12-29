@@ -1,0 +1,6 @@
+{% extends "hubblog/base.html" %}
+{% block main %}
+<h1>{{ texts.not_found_title }}</h1>
+<p class="lede">{{ texts.not_found_text }}</p>
+<p><a class="btn" href="{{ locale.root }}" data-umami-event="blog-nav-click" data-umami-event-target="blog" data-umami-event-location="not-found">{{ texts.back_to_blog }}</a></p>
+{% endblock %}

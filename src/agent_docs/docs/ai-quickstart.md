@@ -55,6 +55,8 @@
 - PDL Mini Bus (urban Ponta Delgada network): `GET https://api.saomiguelhub.com/api/v3/minibus/lines`
 - Live vehicle counts: `GET https://api.saomiguelhub.com/api/v3/transit/live-counts`
 - News: `GET https://api.saomiguelhub.com/api/v3/news/`
+- Blog (guides about buses and getting around the island, plain HTML): `https://saomiguelbus.com/en/blog`
+  in English, `https://saomiguelbus.com/blog` in Portuguese; all posts: `https://saomiguelbus.com/blog/sitemap.xml`
 
 ## Docs
 

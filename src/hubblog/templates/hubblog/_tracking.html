@@ -1,0 +1,126 @@
+{# Umami with the webapp's rules (its src/lib/umami.ts and consent-store.ts): nothing loads before the visitor accepts "Analytics", and the choice is shared with the webapp through localStorage. #}
+<section class="consent" id="consent" aria-labelledby="consent-title" hidden>
+  <div class="wrap">
+    <strong id="consent-title">{{ texts.consent_title }}</strong>
+    <p>{{ texts.consent_text }}</p>
+    <div class="actions">
+      <button class="btn" type="button" data-consent="all">{{ texts.consent_accept }}</button>
+      <button class="btn btn-secondary" type="button" data-consent="necessary">{{ texts.consent_reject }}</button>
+      <a href="/settings">{{ texts.consent_manage }}</a>
+    </div>
+  </div>
+</section>
+<script
+  data-website-id="{{ umami_website_id }}"
+  data-domains="{{ umami_domains }}"
+  data-api-url="{{ api_url }}"
+  data-island="{{ island_key }}"
+  data-policy-version="{{ consent_policy_version }}"
+  data-language="{{ locale.code }}"
+>
+  (function () {
+    var CONSENT_KEY = 'azores_hub_consent';
+    var SESSION_KEY = 'smb_session_id';
+    var config = document.currentScript.dataset;
+    if (config.domains.split(',').indexOf(location.hostname) === -1) return;
+
+    var storage;
+    var consent = null;
+    try {
+      storage = window.localStorage;
+      consent = (JSON.parse(storage.getItem(CONSENT_KEY)) || {}).state || null;
+    } catch (e) {
+      if (!storage) return; // blocked: the choice could not be remembered, so do not ask
+    }
+
+    function loadUmami() {
+      try { storage.removeItem('umami.disabled'); } catch (e) { /* nothing to clear */ }
+      ['script.js', 'recorder.js'].forEach(function (file) {
+        var script = document.createElement('script');
+        script.defer = true;
+        script.src = 'https://umami.sousadev.com/' + file;
+        script.dataset.websiteId = config.websiteId;
+        if (file === 'script.js') {
+          script.dataset.domains = config.domains;
+          script.dataset.excludeSearch = 'true';
+        }
+        document.head.appendChild(script);
+      });
+    }
+
+    function newSessionId() {
+      return window.crypto && crypto.randomUUID
+        ? crypto.randomUUID()
+        : 'sess_' + Math.random().toString(36).slice(2) + Date.now().toString(36);
+    }
+
+    function decide(acceptAll) {
+      var purposes = {
+        strictly_necessary: true, analytics: acceptAll, ads: acceptAll, personalization: acceptAll,
+      };
+      document.getElementById('consent').hidden = true;
+      if (acceptAll) loadUmami();
+      try {
+        storage.setItem(CONSENT_KEY, JSON.stringify({
+          state: { decided: true, purposes: purposes, policyVersion: config.policyVersion }, version: 0,
+        }));
+        var session = storage.getItem(SESSION_KEY) || newSessionId();
+        storage.setItem(SESSION_KEY, session);
+        // The webapp's events are only accepted for sessions whose consent the API knows.
+        fetch(config.apiUrl + '/api/v3/consent/', {
+          method: 'POST',
+          keepalive: true,
+          headers: { 'Content-Type': 'application/json', 'X-Island': config.island, 'X-Session-Id': session },
+          body: JSON.stringify({ session_id: session, purposes: purposes }),
+        }).catch(function () {});
+      } catch (e) { /* the choice holds for this page */ }
+    }
+
+    if (consent && consent.decided) {
+      if (consent.purposes && consent.purposes.analytics) loadUmami();
+    } else {
+      document.getElementById('consent').hidden = false;
+      document.querySelectorAll('[data-consent]').forEach(function (button) {
+        button.addEventListener('click', function () { decide(button.dataset.consent === 'all'); });
+      });
+    }
+
+    // Is the post being read? Page views and link clicks are recorded by Umami itself.
+    //   blog-scroll: 25, 50, 75 and 100 % of the text was on screen.
+    //   blog-read:   75 % or more, after at least half the estimated reading time (30 s to 2 min).
+    var post = document.getElementById('post');
+    if (!post) return;
+    var body = post.querySelector('.body');
+    var needed = Math.min(120, Number(post.dataset.minutes) * 30);
+    var milestones = [25, 50, 75, 100];
+    var deepest = 0;
+    var seconds = 0;
+    var read = false;
+
+    function measure() {
+      var box = body.getBoundingClientRect();
+      var seen = box.height ? ((window.innerHeight - box.top) / box.height) * 100 : 100;
+      deepest = Math.max(deepest, Math.min(100, seen));
+    }
+    function send(name, data) {
+      data.post = post.dataset.slug;
+      data.language = config.language;
+      window.umami.track(name, data);
+    }
+    window.addEventListener('scroll', measure, { passive: true });
+    var timer = setInterval(function () {
+      if (document.visibilityState !== 'visible') return;
+      seconds += 1;
+      measure();
+      if (!window.umami) return; // not accepted, blocked or still loading: send it later
+      while (milestones.length && deepest >= milestones[0]) {
+        send('blog-scroll', { depth: milestones.shift() });
+      }
+      if (!read && deepest >= 75 && seconds >= needed) {
+        read = true;
+        send('blog-read', { seconds: seconds });
+      }
+      if (read && !milestones.length) clearInterval(timer);
+    }, 1000);
+  })();
+</script>

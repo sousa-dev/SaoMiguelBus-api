@@ -1,0 +1,31 @@
+{% extends "hubblog/base.html" %}
+{% block head %}<meta property="article:published_time" content="{{ post.published_at|date:'c' }}" />
+    <meta property="article:modified_time" content="{{ post.modified_at|date:'c' }}" />
+    {% for tag in tags %}<meta property="article:tag" content="{{ tag.label }}" />
+    {% endfor %}{% endblock %}
+{% block main %}
+<article class="post" id="post" data-slug="{{ post.slug }}" data-minutes="{{ minutes }}">
+  <h1>{{ content.title }}</h1>
+  {% if content.summary %}<p class="lede">{{ content.summary }}</p>{% endif %}
+  <p class="meta">{{ author }} · <time datetime="{{ post.published_at|date:'c' }}">{{ published_label }}</time>{% if updated_label != published_label %} · {{ texts.updated }} <time datetime="{{ post.modified_at|date:'c' }}">{{ updated_label }}</time>{% endif %} · {{ minutes }} {{ texts.minutes }}</p>
+  {% if post.cover_url %}<img class="cover" src="{{ post.cover_url }}" alt="{{ content.cover_alt }}" fetchpriority="high" />{% endif %}
+  <div class="body">{{ body }}</div>
+</article>
+{% if tags %}
+<nav class="tags" aria-label="{{ texts.filter_label }}">
+  {% for tag in tags %}<a href="{{ tag.path }}" data-umami-event="blog-filter" data-umami-event-tag="{{ tag.label }}" data-umami-event-location="post">{{ tag.label }}</a>
+  {% endfor %}
+</nav>
+{% endif %}
+<aside class="cta">
+  <h2>{{ texts.cta_title }}</h2>
+  <p>{{ texts.cta_text }}</p>
+  <a class="btn" href="/transit" data-umami-event="blog-cta-click" data-umami-event-post="{{ post.slug }}">{{ texts.cta_button }}</a>
+</aside>
+{% if related %}
+<section>
+  <h2>{{ texts.related }}</h2>
+  <div class="cards">{% for card in related %}{% include "hubblog/_card.html" with location="related" %}{% endfor %}</div>
+</section>
+{% endif %}
+{% endblock %}

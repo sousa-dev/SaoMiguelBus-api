@@ -343,6 +343,39 @@ existed but a bare `manage.py test` never ran them. `marketplace/tests` and `sei
 stay out: each has one failure that predates this work (an Island the 0017 seed already
 creates; a seismic time-window assertion).
 
+### Public blog (`hubblog` app — shipped)
+
+The blog of saomiguelbus.com. Posts are written and scheduled in the SousaDev blog hub (spec:
+https://api.sousadev.com/api/v1/blog/guide/, Part 1); this app keeps a copy and renders the pages.
+The webapp's nginx proxies `/blog…`, `/en/blog…` and `/api/blog-hub/sync` here, so visitors only
+see `saomiguelbus.com`.
+
+| URL | What |
+|---|---|
+| `POST /api/blog-hub/sync` | Signed ping from the hub; syncs before answering (503 = no key, 401 = bad signature, 500 = the reason) |
+| `/blog`, `/blog/<slug>`, `/blog/tag/<tag>`, `/blog/rss.xml` | Portuguese (main language) |
+| `/en/blog…` | The same in English; a post without English is a 404 there |
+| `/blog/sitemap.xml` | Every live post in every language |
+
+- **Env:** `BLOG_HUB_KEY` (secret; empty = sync off), `BLOG_HUB_URL`. By hand:
+  `python manage.py sync_blog_hub` (not in `runserver.sh`: a hub outage must not block a deploy).
+- **Scheduled posts are in the database before their time.** Every public read must start at
+  `BlogPost.objects.live()`. A 404 is sent with `no-store`; there is no server cache to clear.
+- **Never edit posts here:** the hub overwrites them, and the admin is read-only. `hub_id` is a
+  post's only identity; its slug can change until it is live.
+- **Public URLs come from `settings.PROJECT_URL`** (`hubblog.locales.absolute`), never from the
+  request, whose host is the API's. CSS is inline because static files are not on that domain.
+- Not tenant-scoped: the paths are in `TenantMiddleware`'s non-tenant prefixes.
+- Bodies are Markdown without raw HTML (`hubblog/markdown.py`: only http, https, mailto and
+  relative links).
+- **Umami** (`templates/hubblog/_tracking.html`): same website, consent rules and `localStorage`
+  keys as the webapp, whose banner is shown here too for visitors who have not chosen. Events:
+  `blog-scroll` (25/50/75/100 %), `blog-read` (75 % and at least half the estimated reading time),
+  `blog-post-open`, `blog-link-click`, `blog-cta-click`, `blog-filter`, `blog-page-change`,
+  `blog-nav-click`, `language-switch`. New links need a `data-umami-event` (a test checks it).
+  Settings: `UMAMI_WEBSITE_ID` (`off` disables), `UMAMI_DOMAINS`.
+- Tests: `python -m pytest hubblog/tests`.
+
 ### Legacy data import
 
 ```bash

@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="{{ locale.code }}">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>{{ title }} · {{ site_name }}</title>
+    <meta name="description" content="{{ description }}" />
+    {% if noindex %}<meta name="robots" content="noindex, follow" />{% else %}<meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1" />{% endif %}
+    {% if canonical %}<link rel="canonical" href="{{ canonical }}" />{% endif %}
+    {% for link in alternates %}<link rel="alternate" hreflang="{{ link.hreflang }}" href="{{ link.href }}" />
+    {% endfor %}<link rel="alternate" type="application/rss+xml" title="{{ site_name }} {{ texts.blog_heading }}" href="{{ rss_url }}" />
+    <link rel="icon" type="image/png" href="/favicon.png" />
+    <link rel="apple-touch-icon" href="/logo.png" />
+    <meta name="theme-color" content="#218732" />
+    <meta property="og:site_name" content="{{ site_name }}" />
+    <meta property="og:title" content="{{ title }}" />
+    <meta property="og:description" content="{{ description }}" />
+    <meta property="og:type" content="{{ og_type }}" />
+    <meta property="og:locale" content="{{ locale.og_locale }}" />
+    {% if canonical %}<meta property="og:url" content="{{ canonical }}" />{% endif %}
+    <meta property="og:image" content="{{ og_image }}" />
+    {% if og_image_alt %}<meta property="og:image:alt" content="{{ og_image_alt }}" />{% endif %}
+    <meta name="twitter:card" content="{% if post.cover_url %}summary_large_image{% else %}summary{% endif %}" />
+    {% block head %}{% endblock %}
+    {% if json_ld %}<script type="application/ld+json">{{ json_ld }}</script>{% endif %}
+    {% include "hubblog/_style.html" %}
+  </head>
+  <body>
+    <header class="site">
+      <div class="wrap">
+        <a class="brand" href="/" data-umami-event="blog-nav-click" data-umami-event-target="home" data-umami-event-location="header">
+          <img src="/logo.png" alt="" width="36" height="36" />
+          <span>{{ site_name }}</span>
+        </a>
+        <nav>
+          <a href="{{ locale.root }}" data-umami-event="blog-nav-click" data-umami-event-target="blog" data-umami-event-location="header">{{ texts.blog_heading }}</a>
+          <a href="/transit" data-umami-event="blog-nav-click" data-umami-event-target="transit" data-umami-event-location="header">{{ texts.search_buses }}</a>
+          <a href="{{ other_path }}" hreflang="{{ other.code }}" lang="{{ other.code }}" title="{{ texts.other_language }}" data-umami-event="language-switch" data-umami-event-to="{{ other.code }}" data-umami-event-location="blog">{{ other.label }}</a>
+        </nav>
+      </div>
+    </header>
+
+    <main class="wrap">{% block main %}{% endblock %}</main>
+
+    <footer class="site">
+      <div class="wrap">
+        <span>© {{ site_name }}</span>
+        <a href="/terms.html" data-umami-event="blog-nav-click" data-umami-event-target="terms" data-umami-event-location="footer">{{ texts.terms }}</a>
+        <a href="/privacy.html" data-umami-event="blog-nav-click" data-umami-event-target="privacy" data-umami-event-location="footer">{{ texts.privacy }}</a>
+        <a href="{{ locale.rss_path }}" data-umami-event="blog-nav-click" data-umami-event-target="rss" data-umami-event-location="footer">RSS</a>
+      </div>
+    </footer>
+    {% if umami_website_id %}{% include "hubblog/_tracking.html" %}{% endif %}
+  </body>
+</html>
