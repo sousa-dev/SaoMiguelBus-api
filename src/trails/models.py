@@ -25,6 +25,23 @@ class Trail(TenantScopedModel):
     waypoints = models.JSONField(default=list, blank=True)
     geojson = models.JSONField(default=dict, blank=True)
 
+    STATUS_UNKNOWN = ''
+    STATUS_CLOSED = 'closed'
+    STATUS_MAINTENANCE = 'maintenance'
+    # Not on the official closures list when we last read it. Not "open": the
+    # list is all we know.
+    STATUS_NOT_LISTED = 'not_listed'
+    STATUS_CHOICES = [
+        (STATUS_UNKNOWN, 'Unknown'),
+        (STATUS_CLOSED, 'Closed'),
+        (STATUS_MAINTENANCE, 'Open, under maintenance'),
+        (STATUS_NOT_LISTED, 'Not listed as closed'),
+    ]
+    status = models.CharField(
+        max_length=16, choices=STATUS_CHOICES, blank=True, default=STATUS_UNKNOWN,
+    )
+    status_checked_at = models.DateTimeField(null=True, blank=True)
+
     class Meta:
         ordering = ['name']
         unique_together = [('island', 'source_ref')]

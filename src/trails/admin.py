@@ -10,8 +10,8 @@ class TrailStageInline(admin.TabularInline):
 
 @admin.register(Trail)
 class TrailAdmin(admin.ModelAdmin):
-    list_display = ('name', 'difficulty', 'distance_km', 'island')
-    list_filter = ('island', 'difficulty')
+    list_display = ('name', 'difficulty', 'distance_km', 'status', 'island')
+    list_filter = ('island', 'status', 'difficulty')
     search_fields = ('name', 'source_ref')
     inlines = [TrailStageInline]
 

@@ -5,10 +5,12 @@ from __future__ import annotations
 import logging
 import math
 import os
+from datetime import timedelta
 from typing import Any
 
 import requests
 from django.conf import settings
+from django.utils import timezone
 
 from tenancy.context import get_active_island
 from tenancy.models import Island
@@ -616,6 +618,14 @@ def sync_all_open_data(*, island_key: str | None = None) -> dict[str, int]:
                     'pois_created', 'pois_updated', 'skipped'):
             totals[key] += counts.get(key, 0)
 
+    # Last, so trails created by this very run get a status too.
+    try:
+        from trails.alerts_sync import sync_trail_alerts
+
+        totals['trails_closed'] = sync_trail_alerts()['closed']
+    except Exception:
+        logger.exception('trail alerts sync failed; stored statuses kept')
+
     totals['atlas_islands_imported'] = propagate_trails_to_atlas(synced)
     return totals
 
@@ -647,8 +657,47 @@ def nearest_stop(island: Island, lat: float | None, lng: float | None) -> dict[s
     }
 
 
+TRAIL_ALERTS_URL = 'https://trails.visitazores.com/en/alerts'
+
+# After this long without reading the official list, only "closed" is still worth
+# saying: it errs on the safe side, the others would not.
+TRAIL_STATUS_MAX_AGE = timedelta(hours=48)
+
+CLOSED_NOTICE = {
+    'pt': 'TRILHO ENCERRADO segundo a lista oficial da Visit Azores, consultada em '
+          '{date}. Não o percorras. Confirma o estado atual em {url}',
+    'en': 'TRAIL CLOSED according to the official Visit Azores list, read on {date}. '
+          'Do not walk it. Check the current status at {url}',
+}
+
+
+def trail_status(trail: Trail) -> dict[str, Any]:
+    """Official access status, or `unknown` when we cannot vouch for it."""
+    if is_madeira(trail.island) or trail.status_checked_at is None:
+        return {'status': 'unknown', 'statusCheckedAt': None, 'statusUrl': None}
+    fresh = timezone.now() - trail.status_checked_at < TRAIL_STATUS_MAX_AGE
+    known = trail.status == Trail.STATUS_CLOSED or fresh
+    return {
+        'status': (trail.status or 'unknown') if known else 'unknown',
+        'statusCheckedAt': trail.status_checked_at.isoformat(),
+        'statusUrl': TRAIL_ALERTS_URL,
+    }
+
+
+def _with_closed_notice(trail: Trail, text: str, lang: str) -> str:
+    """Said in the description too, so app versions without `status` show it."""
+    if trail_status(trail)['status'] != Trail.STATUS_CLOSED:
+        return text
+    notice = CLOSED_NOTICE[lang].format(
+        date=timezone.localtime(trail.status_checked_at).strftime('%d/%m/%Y'),
+        url=TRAIL_ALERTS_URL,
+    )
+    return f'{notice}\n\n{text}'.strip()
+
+
 def serialize_trail_summary(trail: Trail) -> dict[str, Any]:
     return {
+        **trail_status(trail),
         'id': trail.id,
         'sourceRef': trail.source_ref,
         'name': trail.name,
@@ -673,8 +722,8 @@ def serialize_trail_detail(trail: Trail) -> dict[str, Any]:
     nearest = nearest_stop(trail.island, trail.start_lat, trail.start_lon)
     return {
         **serialize_trail_summary(trail),
-        'descriptionPt': trail.description_pt,
-        'descriptionEn': trail.description_en,
+        'descriptionPt': _with_closed_notice(trail, trail.description_pt, 'pt'),
+        'descriptionEn': _with_closed_notice(trail, trail.description_en, 'en'),
         'gpxUrl': trail.gpx_url,
         'kmlUrl': trail.kml_url,
         'mapImageUrl': trail.map_image_url,
@@ -722,7 +771,7 @@ def list_trails(
     max_length: float | None = None,
     limit: int = 50,
 ) -> dict[str, Any]:
-    qs = Trail.objects.order_by('name')
+    qs = Trail.objects.select_related('island').order_by('name')
     if difficulty:
         qs = qs.filter(difficulty__iexact=difficulty.strip())
     if shape:

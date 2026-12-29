@@ -16,3 +16,11 @@ def sync_open_data_task(island_key: str | None = None) -> dict:
     totals = sync_all_open_data(island_key=island_key)
     logger.info('trails.sync_open_data island=%s totals=%s', island_key, totals)
     return {'status': 'ok', **totals}
+
+
+@shared_task(name='trails.sync_alerts')
+def sync_trail_alerts_task() -> dict:
+    """Official closures, every three hours. One request for all islands."""
+    from trails.alerts_sync import sync_trail_alerts
+
+    return {'status': 'ok', **sync_trail_alerts()}

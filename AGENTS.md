@@ -219,6 +219,19 @@ Read-side, **AUTH_KEY-protected** endpoints (via `X-Auth-Key` header or `?key=`)
 - **`headsign` is not a destination.** Upstream's journey `name` holds a time range on the live API ("08:00 » 08:50"), so departures also carry **`destination`** — the trip's final stop by `sequence` (never by clock; a night trip wraps). Show `destination`, not `headsign`.
 - `GET /api/v3/transit/lines/{code}/shape` — a whole line end to end: one path and ordered stop list per direction. The **longest** decoded shape wins per direction, because short trips are the ones that turn back early or skip a seasonal branch. Empty on legacy.
 
+### AzoresBus timetable accuracy (`azoresbus/services_sync.py`)
+
+- **A fetched date answers exactly what the operator answered.** Each sync reads every day of the next 14 (plus a term week, a July week, the next holidays and two probes). Patterns are inferred from the weeks only; every fetched date then gets `ServiceException` rows where the pattern is wrong. This is what makes 1 January empty (the operator runs nothing, not a Sunday) and school breaks right.
+- **Withdrawn journeys are retired**, not deleted: their trip moves to the `svc_retired` pattern (no weekdays). Only a full run whose `evaluate_retirement` passes may do it; a journey that is listed again comes back with its id and votes.
+- **Clients should send a date** (`day=2027-01-01`), never `weekday|saturday|sunday`: a day type cannot express a holiday without buses. Old clients still work; the type is read on the next such date.
+- **The task has its own 90-minute limit.** The global 30-minute Celery limit would kill a full run. Keep `SYNC_TIME_LIMIT < SYNC_LOCK_TTL`.
+- Bump `RULES_VERSION` when a change makes stored rules wrong: the next deploy (or the staleness check on `/journeys`) then queues a full sync.
+
+### Trail closures (`trails/alerts_sync.py`)
+
+- `trails.sync_alerts` reads the official list (trails.visitazores.com/en/alerts) every 3 hours. `Trail.status`: `closed`, `maintenance`, `not_listed`, or empty. `not_listed` never means open or safe. A page we cannot parse raises and keeps the stored statuses.
+- A closed trail's description starts with a notice, so app versions that do not know `status` still show it.
+
 ### AzoresBus live tracking (`azoresbus` — shipped)
 
 Proxy of the Eleven Systems AVL feed at `azb.elevensystems.pt/api` (same vendor as PDL MiniBus, different host). Flag: `Island.feature_flags.azoresbus.trackingEnabled`. Three answers, deliberately distinct: flag off → 503 `tracking_disabled`; upstream down → 502 `tracking_unavailable`; nobody in service → 200 and empty. Empty at 03:00 is correct, not an error.
