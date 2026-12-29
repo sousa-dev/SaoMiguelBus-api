@@ -20,6 +20,7 @@ from transit.models import (
 )
 from transit.services.legacy_import import clean_string
 from transit.services.matcher import select_pair
+from transit.services.name_match import build_places, equivalent_ids, suggest_places
 from transit.services.schedule_phase import resolve_dataset, today_in_azores
 
 
@@ -216,6 +217,9 @@ def resolve_stop_ids(
          this via `area_index`'s own alias keys, so "p. delgada" still opens
          Ponta Delgada.
       4. The existing single-stop prefix fallback, unchanged.
+      5. The same name written another way -- word order, brackets, "+" for a
+         space (`name_match.equivalent_ids`). Last, so it can only answer a
+         query that used to find nothing.
 
     Never returns `None`; an unresolved query is an empty set.
     """
@@ -235,7 +239,53 @@ def resolve_stop_ids(
     fallback = Stop.objects.filter(
         dataset=dataset, cleaned_name__startswith=cleaned,
     ).order_by('cleaned_name').first()
-    return {fallback.id} if fallback else set()
+    if fallback:
+        return {fallback.id}
+    if not cleaned:
+        return set()
+    return equivalent_ids(cleaned, _places(dataset, area_index))
+
+
+def _places(dataset: str, area_index: dict[str, set[int]] | None):
+    return build_places(
+        Stop.objects.filter(dataset=dataset).only('id', 'name'), area_index,
+    )
+
+
+def name_suggestions(
+    *, origin: str, destination: str, dataset: str | None = None,
+) -> dict[str, list[str]]:
+    """"Did you mean ...?" for a search that found nothing.
+
+    Only for a side whose name was not recognised outright. When both names are
+    real places the honest answer is "no bus", and offering other places would
+    blame the rider's spelling for the timetable. A bare prefix ("ribeira") does
+    get suggestions: it was silently read as whichever stop sorts first.
+    """
+    if dataset is None:
+        dataset = resolve_dataset(get_active_island())
+    area_index = (
+        build_azoresbus_area_index(dataset)
+        if dataset == DATASET_AZORESBUS else None
+    )
+    places = None
+    suggestions: dict[str, list[str]] = {}
+    for side, typed in (('origin', normalize_origin(origin)), ('destination', destination)):
+        cleaned = clean_string(typed)
+        if (
+            (area_index is not None and cleaned in area_index)
+            or Stop.objects.filter(dataset=dataset, cleaned_name=cleaned).exists()
+            or StopAlias.objects.filter(dataset=dataset, cleaned_alias=cleaned).exists()
+        ):
+            continue
+        if places is None:
+            places = _places(dataset, area_index)
+        if equivalent_ids(typed, places):
+            continue
+        names = suggest_places(typed, places)
+        if names:
+            suggestions[side] = names
+    return suggestions
 
 
 def _type_of_day_for(trip: Trip, service_type: str | None) -> str:

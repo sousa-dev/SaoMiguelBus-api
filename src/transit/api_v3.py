@@ -46,6 +46,21 @@ def _require_island(request: Request) -> Response | None:
     return None
 
 
+def _attach_suggestions(payload: dict, origin: str, destination: str, dataset: str) -> None:
+    """Additive `suggestions: {origin?: [...], destination?: [...]}`.
+
+    Omitted when there is nothing to suggest, so older clients and the
+    ordinary "no bus between these stops" answer are both unchanged.
+    """
+    from transit.services.search import name_suggestions
+
+    suggestions = name_suggestions(
+        origin=origin, destination=destination, dataset=dataset,
+    )
+    if suggestions:
+        payload['suggestions'] = suggestions
+
+
 @api_view(['GET'])
 @permission_classes([AllowAny])
 def transit_stops_view(request: Request) -> Response:
@@ -172,21 +187,25 @@ def transit_search_view(request: Request) -> Response:
     with for_island(request.island):
         from transit.services.schedule_phase import resolve_dataset
 
+        dataset = resolve_dataset(
+            request.island, requested=request.GET.get('dataset'),
+        )
         results = search_transit_v3(
             origin=origin,
             destination=destination,
             day=day,
             start_time=start,
-            dataset=resolve_dataset(
-                request.island, requested=request.GET.get('dataset'),
-            ),
+            dataset=dataset,
         )
         if results is None:
             return Response(
                 {'error': {'code': 'invalid_params', 'message': 'origin and destination are required'}},
                 status=status.HTTP_400_BAD_REQUEST,
             )
-        return Response({'results': results})
+        payload = {'results': results}
+        if not results:
+            _attach_suggestions(payload, origin, destination, dataset)
+        return Response(payload)
 
 
 @api_view(['GET'])
@@ -384,14 +403,15 @@ def transit_journeys_view(request: Request) -> Response:
         # at most once every 15 minutes and never fails this search.
         maybe_queue_stale_sync(request.island)
 
+        dataset = resolve_dataset(
+            request.island, requested=request.GET.get('dataset'),
+        )
         payload = search_journeys_v3(
             origin=origin,
             destination=destination,
             day=day,
             start_time=start,
-            dataset=resolve_dataset(
-                request.island, requested=request.GET.get('dataset'),
-            ),
+            dataset=dataset,
             max_transfers=max_transfers,
         )
         if payload is None:
@@ -399,6 +419,8 @@ def transit_journeys_view(request: Request) -> Response:
                 {'error': {'code': 'invalid_params', 'message': 'origin and destination are required'}},
                 status=status.HTTP_400_BAD_REQUEST,
             )
+        if not payload['journeys'] and not payload.get('transfersAvailable'):
+            _attach_suggestions(payload, origin, destination, dataset)
         return Response({'origin': origin, 'destination': destination, **payload})
 
 
