@@ -24,7 +24,7 @@ from transit.services.compat import (
     serialize_webapp_load_v2,
 )
 from transit.services.gmaps import fetch_directions
-from transit.services.search import search_routes
+from transit.services.search import regular_trips, search_routes
 
 logger = logging.getLogger(__name__)
 
@@ -69,10 +69,10 @@ def get_trip_v2(request: Request) -> Response:
         return err
     with for_island(request.island):
         if request.GET.get('all'):
-            trips = Trip.objects.filter(
+            trips = regular_trips(Trip.objects.filter(
                 source=Trip.SOURCE_OPERATOR,
                 dataset=resolve_dataset(request.island),
-            ).select_related('line', 'calendar')
+            )).select_related('line', 'calendar')
             payload = [
                 {
                     'id': t.id,

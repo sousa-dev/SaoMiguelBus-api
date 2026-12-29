@@ -15,6 +15,7 @@ from django.core.management import call_command
 from django.test import TestCase
 
 from azoresbus.models import SyncRun, TariffSnapshot
+from azoresbus.services_sync import RULES_VERSION
 from tenancy.services import for_island, get_or_create_default_island
 from transit.models import DATASET_AZORESBUS, Line, Operator, Trip
 
@@ -43,6 +44,7 @@ class BootstrapGranularityTests(TestCase):
         SyncRun.objects.create(
             island=self.island, kind=SyncRun.KIND_SCHEDULES,
             status=SyncRun.STATUS_COMPLETED,
+            stats={'rules_version': RULES_VERSION},
         )
 
     def _have_tariffs(self):

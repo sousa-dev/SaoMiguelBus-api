@@ -10,6 +10,9 @@ weekday holidays return Sunday sets (98 B6). So the sample is tiered:
   holidays       known holidays, as exception evidence -- never weekday evidence
   sentinels      a forward probe that detects the term flip we have no
                  calendar for
+  daily          every date of the next two weeks, so the dates riders really
+                 ask about are observed rather than inferred. Never weekday
+                 evidence: a school break must not look like the term timetable
 
 Nothing here hardcodes a term start. 2026-09-14 is observed, not official
 (98 §7), and lives in Island.feature_flags where it can be corrected without a
@@ -33,6 +36,9 @@ SUMMER_MONTHS = (7, 8)
 # How far ahead the sentinel probe looks for a service change.
 SENTINEL_WEEKS = (4, 8)
 
+# Twice the weekly sync interval, so one failed run leaves no uncovered day.
+DAILY_DAYS = 14
+
 
 @dataclass
 class DateSample:
@@ -40,6 +46,17 @@ class DateSample:
     far_week: list[date] = field(default_factory=list)
     holiday_dates: list[date] = field(default_factory=list)
     sentinel_dates: list[date] = field(default_factory=list)
+    daily_dates: list[date] = field(default_factory=list)
+
+    @property
+    def rule_dates(self) -> list[date]:
+        """Everything except the daily window: what patterns derive from."""
+        return sorted(
+            set(self.near_week)
+            | set(self.far_week)
+            | set(self.holiday_dates)
+            | set(self.sentinel_dates)
+        )
 
     @property
     def weekday_evidence_dates(self) -> list[date]:
@@ -58,6 +75,7 @@ class DateSample:
             | set(self.far_week)
             | set(self.holiday_dates)
             | set(self.sentinel_dates)
+            | set(self.daily_dates)
         )
 
 
@@ -139,5 +157,10 @@ def build_sample(
         while day in holidays:
             day += timedelta(days=1)
         sample.sentinel_dates.append(max(day, DATA_FLOOR))
+
+    sample.daily_dates = [
+        day for day in (today + timedelta(days=n) for n in range(DAILY_DAYS + 1))
+        if day >= DATA_FLOOR
+    ]
 
     return sample

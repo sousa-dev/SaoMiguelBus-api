@@ -15,6 +15,7 @@ from django.test import TestCase, override_settings
 from django.utils import timezone
 
 from azoresbus.models import SyncRun
+from azoresbus.services_sync import RULES_VERSION
 from azoresbus.tasks import maybe_queue_stale_sync
 from tenancy.services import get_or_create_default_island
 
@@ -30,18 +31,31 @@ class StalenessBackstopTests(TestCase):
         cache.clear()
         self.island = get_or_create_default_island()
 
-    def _run(self, *, days_ago=None, status=SyncRun.STATUS_COMPLETED):
+    def _run(self, *, days_ago=None, status=SyncRun.STATUS_COMPLETED,
+             rules_version=RULES_VERSION):
         if days_ago is not None:
             SyncRun.objects.create(
                 island=self.island,
                 kind=SyncRun.KIND_SCHEDULES,
                 status=status,
                 started_at=timezone.now() - timedelta(days=days_ago),
+                stats={'rules_version': rules_version},
             )
 
     @patch('azoresbus.tasks.sync_schedules_task.apply_async')
     def test_a_fresh_sync_enqueues_nothing(self, mock_apply):
         self._run(days_ago=1)
+        self.assertFalse(maybe_queue_stale_sync(self.island))
+        mock_apply.assert_not_called()
+
+    @patch('azoresbus.tasks.sync_schedules_task.apply_async')
+    def test_rules_from_an_older_version_are_stale(self, mock_apply):
+        self._run(days_ago=1, rules_version=RULES_VERSION - 1)
+        self.assertTrue(maybe_queue_stale_sync(self.island))
+
+    @patch('azoresbus.tasks.sync_schedules_task.apply_async')
+    def test_a_recent_failure_is_not_retried_at_once(self, mock_apply):
+        self._run(days_ago=0, status=SyncRun.STATUS_PARTIAL)
         self.assertFalse(maybe_queue_stale_sync(self.island))
         mock_apply.assert_not_called()
 

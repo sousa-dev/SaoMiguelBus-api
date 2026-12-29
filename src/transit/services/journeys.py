@@ -144,7 +144,7 @@ def resolve_service_day(day: str) -> tuple[str, object | None]:
     Lifted out of the scan because the serializer needs the SAME answer: a
     journey on 2026-08-15 is a Saturday, and labelling it WEEKDAY because the
     caller only had the raw string is the kind of drift this codebase keeps
-    paying for. Mirrors `search_routes` exactly, holiday branch included.
+    paying for. Mirrors `search_routes` exactly, holidays included.
     """
     if day and '-' in day:
         try:
@@ -152,9 +152,9 @@ def resolve_service_day(day: str) -> tuple[str, object | None]:
             on_date = parsed.date()
             is_holiday = Holiday.objects.filter(date=on_date).exists()
             service_type = get_type_of_day(parsed, is_holiday)
-            # Upstream resolves a holiday to its Sunday set, so eligibility is
-            # evaluated as a Sunday rather than by the calendar weekday.
-            return service_type, (None if is_holiday else on_date)
+            # SUNDAY on a holiday; the date is kept so that day's own
+            # exceptions still apply (see eligible_trips).
+            return service_type, on_date
         except ValueError:
             return day.upper(), None
     return day.upper(), None

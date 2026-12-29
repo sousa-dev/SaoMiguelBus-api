@@ -178,9 +178,10 @@ class SeasonalRangeTests(SimpleTestCase):
             )
             self.assertEqual(rule.confidence, 'sampled')
             # We saw them absent on 2027-07-12, so we know term ends -- but one
-            # winter sample cannot say when. Flagged rather than guessed.
+            # winter sample cannot say when. Flagged, and bounded only by the
+            # date we know they did not run.
             self.assertTrue(rule.end_unknown)
-            self.assertIsNone(rule.end_date)
+            self.assertEqual(rule.end_date, date(2027, 7, 11))
 
     def test_year_round_journeys_stay_unbounded(self):
         rule = self.patterns['634']
@@ -227,9 +228,10 @@ class AmbiguityTests(SimpleTestCase):
         self.assertEqual(rule.weekdays, {1})
         self.assertEqual(rule.ambiguous_weekdays, set())
         self.assertTrue(rule.end_unknown)
-        self.assertIsNone(
-            rule.end_date,
-            '02 section 3.3: flag the end, do not claim the last sighting is it',
+        self.assertEqual(
+            rule.end_date, date(2027, 1, 18),
+            'the day before it was first missed: an upper bound, not the last '
+            'sighting (2027-01-12), which we must not claim is the end',
         )
 
     def test_unanimous_presence_is_not_ambiguous(self):

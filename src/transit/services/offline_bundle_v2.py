@@ -21,7 +21,14 @@ import hashlib
 
 from django.utils import timezone
 
-from transit.models import Holiday, ServicePattern, Stop, StopTime, Trip
+from transit.models import (
+    RETIRED_SERVICE_KEY,
+    Holiday,
+    ServicePattern,
+    Stop,
+    StopTime,
+    Trip,
+)
 from transit.services.offline_bundle import get_data_revision
 from transit.services.schedule_phase import (
     cutover_at,
@@ -100,6 +107,7 @@ def build_offline_bundle_v2(island) -> dict:
     trips = (
         Trip.objects.filter(dataset=dataset, source=Trip.SOURCE_OPERATOR)
         .exclude(line__disabled=True)
+        .exclude(service__key=RETIRED_SERVICE_KEY)
         .select_related('line', 'service')
     )
     for trip in trips:

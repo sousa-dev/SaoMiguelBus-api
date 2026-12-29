@@ -63,7 +63,7 @@ class Command(BaseCommand):
         """Sync what is missing. Schedules and tariffs are independent."""
         # Every worker has just restarted, so any Running row belongs to a
         # process that no longer exists -- and its un-released lock would
-        # otherwise block this very sync for the lock's full 45-minute TTL.
+        # otherwise block this very sync for the lock's full TTL.
         # This is the deploy recovering from its own previous kill.
         from azoresbus.services_sync import reclaim_stale_runs
 
@@ -122,15 +122,19 @@ class Command(BaseCommand):
 
     def _has_schedules(self, island: Island) -> bool:
         """Data alone is not enough -- a half-import is worse than none."""
+        from azoresbus.services_sync import has_current_rules
+
         with for_island(island):
+            latest = SyncRun.objects.filter(
+                island=island,
+                kind=SyncRun.KIND_SCHEDULES,
+                status=SyncRun.STATUS_COMPLETED,
+            ).order_by('-started_at').first()
             return (
-                Trip.objects.filter(
+                latest is not None
+                and has_current_rules(latest)
+                and Trip.objects.filter(
                     island=island, dataset=DATASET_AZORESBUS,
-                ).exists()
-                and SyncRun.objects.filter(
-                    island=island,
-                    kind=SyncRun.KIND_SCHEDULES,
-                    status=SyncRun.STATUS_COMPLETED,
                 ).exists()
             )
 

@@ -31,8 +31,10 @@ from azoresbus.services_calendar import (
 from azoresbus.services_stops import collapse_stops
 from transit.models import (
     DATASET_AZORESBUS,
+    RETIRED_SERVICE_KEY,
     Line,
     Operator,
+    ServiceException,
     ServicePattern,
     Stop,
     StopAlias,
@@ -79,6 +81,7 @@ def import_schedules(
     details: dict[str, dict],
     sampled_dates: list[date],
     holidays: set[date],
+    rule_dates: list[date] | None = None,
 ) -> dict:
     """Upsert an entire AzoresBus sample. Idempotent.
 
@@ -104,7 +107,8 @@ def import_schedules(
             {key: [j['id'] for j in value] for key, value in journeys.items()}
         )
         rules = derive_patterns(
-            matrix, sampled_dates=sampled_dates, holidays=holidays,
+            matrix, holidays=holidays, exact_dates=sampled_dates,
+            sampled_dates=sampled_dates if rule_dates is None else rule_dates,
         )
         patterns, report['patterns'] = _import_patterns(island, rules, run)
 
@@ -114,6 +118,7 @@ def import_schedules(
         )
         report['observations'] = _record_observations(island, matrix, run)
         report['journey_count'] = len(matrix)
+        prune_unused_patterns(island)
 
     bump_data_revision(island.id)
     return report
@@ -346,8 +351,59 @@ def _import_patterns(island, rules, run: SyncRun):
                 'derived_from_run': run,
             },
         )
+        # The exceptions are part of the key, so an existing pattern already
+        # has exactly these rows.
+        ServiceException.objects.bulk_create([
+            ServiceException(island=island, service=pattern, date=day,
+                             exception_type=kind)
+            for kind, days in (
+                (ServiceException.ADDED, rule.added_dates),
+                (ServiceException.REMOVED, rule.removed_dates),
+            )
+            for day in sorted(days)
+        ], ignore_conflicts=True)
         patterns[rule.key] = pattern
     return patterns, len(patterns)
+
+
+def prune_unused_patterns(island) -> int:
+    """Drop derived patterns no trip points at any more.
+
+    Keys now include dates, so every run mints new ones; without this the
+    offline bundle's `services` table would grow for ever. Patterns are derived
+    data: the evidence they came from stays in ServiceObservation.
+    """
+    _, per_model = ServicePattern.objects.filter(
+        island=island, dataset=DATASET_AZORESBUS, trips__isnull=True,
+    ).delete()
+    return per_model.get('transit.ServicePattern', 0)
+
+
+def retire_unseen_journeys(island, seen: set[str]) -> int:
+    """Close the service window of every journey this run did not see.
+
+    The caller must hold an allowed RetirementDecision. The trip, its id, votes
+    and observations stay; it just stops running on any date. If the operator
+    lists the journey again, the next import gives it a live pattern back.
+    """
+    with transaction.atomic(), suppress_revision_bumps():
+        retired, _ = ServicePattern.objects.get_or_create(
+            island=island, dataset=DATASET_AZORESBUS, key=RETIRED_SERVICE_KEY,
+        )
+        gone = [
+            trip_id for external_id, trip_id in ExternalJourney.objects.filter(
+                island=island, dataset=DATASET_AZORESBUS,
+            ).values_list('external_id', 'trip_id')
+            if external_id not in seen
+        ]
+        count = (
+            Trip.objects.filter(island=island, id__in=gone)
+            .exclude(service=retired).update(service=retired)
+        )
+        prune_unused_patterns(island)
+    if count:
+        bump_data_revision(island.id)
+    return count
 
 
 def _import_journeys(

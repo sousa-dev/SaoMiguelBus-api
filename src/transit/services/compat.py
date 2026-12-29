@@ -152,6 +152,8 @@ def serialize_webapp_load_v2(island: Island) -> list[dict]:
         'stops': [],
     }
 
+    from transit.services.search import regular_trips
+
     all_stop_names: set[str] = set()
     routes_payload: list[dict] = [header]
 
@@ -159,7 +161,9 @@ def serialize_webapp_load_v2(island: Island) -> list[dict]:
     # not just a 404, and old clients cannot filter rows (98 B3).
     dataset = resolve_dataset(island)
     trips = (
-        Trip.objects.filter(source=Trip.SOURCE_OPERATOR, dataset=dataset)
+        regular_trips(
+            Trip.objects.filter(source=Trip.SOURCE_OPERATOR, dataset=dataset),
+        )
         .select_related('line', 'calendar')
         .exclude(line__disabled=True)
     )

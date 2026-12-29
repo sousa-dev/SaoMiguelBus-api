@@ -6,6 +6,7 @@ has gone away. A 200 with a partial list looks exactly like a deletion
 network for half the year (98 B0).
 
 So service is RETIRED, not deleted: the sync closes a journey's service window
+(`retire_unseen_journeys`, once `evaluate_retirement` allows it)
 and leaves the trip, its id, its votes and its observation history in place. If
 the service comes back, a new observation reopens it. Hard deletion is reserved
 for rows no observation references at all, and sits behind the same gate.
@@ -25,6 +26,15 @@ logger = logging.getLogger(__name__)
 AZORESBUS_SYNC_PRUNE_FLOOR = config(
     'AZORESBUS_SYNC_PRUNE_FLOOR', default=0.10, cast=float,
 )
+
+
+# Bump when a change makes already-stored rules wrong. The deploy bootstrap and
+# the staleness backstop both re-sync when the last good run predates it.
+RULES_VERSION = 2
+
+
+def has_current_rules(run) -> bool:
+    return (run.stats or {}).get('rules_version', 1) >= RULES_VERSION
 
 
 class SyncAborted(Exception):
@@ -139,7 +149,10 @@ def run_sync(
 
     from azoresbus.client import AzoresbusClient, AzoresbusError
     from azoresbus.models import ServiceObservation, SyncRun
-    from azoresbus.services_import import import_schedules
+    from azoresbus.services_import import (
+        import_schedules,
+        retire_unseen_journeys,
+    )
     from azoresbus.services_sampling import build_sample
     from azoresbus.services_tariffs import TariffsError, sync_tariffs
     from transit.models import DATASET_AZORESBUS, Holiday
@@ -158,6 +171,7 @@ def run_sync(
 
     if dates:
         sample_dates, near, far = list(dates), list(dates), []
+        rule_dates = sample_dates
         no_prune = True
     else:
         # No stored far-season evidence => upgrade to a full run, or the first
@@ -171,6 +185,7 @@ def run_sync(
         sample_dates, near, far = (
             sample.all_dates, sample.near_week, sample.far_week,
         )
+        rule_dates = sample.rule_dates
 
     run = SyncRun.objects.create(
         island=island,
@@ -199,7 +214,7 @@ def run_sync(
 
     report = import_schedules(
         island, run=run, holidays=holidays,
-        sampled_dates=sample_dates, **payloads,
+        sampled_dates=sample_dates, rule_dates=rule_dates, **payloads,
     )
 
     previous = (
@@ -224,6 +239,13 @@ def run_sync(
         decision.allowed = False
         decision.reason = 'suppressed by --no-prune / explicit dates'
 
+    report['retired'] = 0
+    if decision.allowed:
+        report['retired'] = retire_unseen_journeys(island, {
+            str(row['id'])
+            for rows in payloads['journeys'].values() for row in rows
+        })
+
     # Fares refresh with the timetables: it is one conditional request, and
     # letting them drift apart means a schedule run can leave prices stale for a
     # week. A tariff failure must NOT lose the timetable import that just
@@ -238,7 +260,8 @@ def run_sync(
     run.status = SyncRun.STATUS_COMPLETED
     run.request_count = client.request_count
     run.finished_at = timezone.now()
-    run.stats = {**report, 'retirement': decision.as_dict()}
+    run.stats = {**report, 'retirement': decision.as_dict(),
+                 'rules_version': RULES_VERSION}
     run.save()
 
     return {'run_id': run.id, 'requests': client.request_count, **report,
@@ -275,6 +298,8 @@ def _fetch_all(client, dates, *, run=None) -> dict:
     progress into SyncRun as the fetch proceeds, so `admin/azoresbus/syncrun/`
     shows live movement instead of a frozen 0 until the run finishes or dies.
     """
+    from azoresbus.client import AzoresbusNotFound
+
     stops = client.get_json('/stops')
     routes = client.get_json('/routes?active=true&passengerInfo=true')
     _checkpoint(run, client, phase='routes', done=1, total=1)
@@ -294,11 +319,20 @@ def _fetch_all(client, dates, *, run=None) -> dict:
                    done=route_index, total=len(routes))
 
     details = {}
+    missing = 0
     detail_items = list(seen.items())
     for detail_index, (journey_id, route_id) in enumerate(detail_items, start=1):
-        details[journey_id] = client.get_json(
-            f'/routes/{route_id}/journeys/{journey_id}'
-        )
+        try:
+            details[journey_id] = client.get_json(
+                f'/routes/{route_id}/journeys/{journey_id}'
+            )
+        except AzoresbusNotFound:
+            # Republished between the listing and this request. One journey must
+            # not discard a whole run; many mean the listing itself is stale.
+            missing += 1
+            logger.warning('azoresbus journey %s listed but not found', journey_id)
+            if missing > max(10, len(detail_items) // 20):
+                raise
         # Details can number over a thousand; checkpoint every 25 rather than
         # every single one, so this is not itself a source of DB load.
         if detail_index % 25 == 0 or detail_index == len(detail_items):
@@ -313,7 +347,7 @@ def _fetch_all(client, dates, *, run=None) -> dict:
 
 # Beyond this, a Running row cannot belong to a live worker: the sync lock's
 # own TTL has expired by then, so something else could already have started.
-STALE_RUN_MINUTES = 45
+STALE_RUN_MINUTES = 100
 
 
 def reclaim_stale_runs(island, *, all_running: bool = False) -> int:
@@ -321,10 +355,10 @@ def reclaim_stale_runs(island, *, all_running: bool = False) -> int:
 
     `finally: release_sync_lock()` does not run when a worker is SIGKILLed --
     which is exactly what a redeploy does. The lock then survives its full
-    45-minute TTL and every later trigger (deploy bootstrap, beat, the
+    100-minute TTL and every later trigger (deploy bootstrap, beat, the
     staleness backstop) gets "another sync holds the lock" and silently does
     nothing, while the abandoned row sits at Running forever. A redeploy during
-    a sync therefore disabled syncing for 45 minutes and looked healthy doing it.
+    a sync therefore disabled syncing until the TTL and looked healthy doing it.
 
     `all_running=True` is for the deploy path: every worker has just restarted,
     so nothing can legitimately still be running. Everywhere else uses the age

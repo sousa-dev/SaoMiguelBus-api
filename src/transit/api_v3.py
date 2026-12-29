@@ -377,7 +377,12 @@ def transit_journeys_view(request: Request) -> Response:
             max_transfers = None
 
     with for_island(request.island):
+        from azoresbus.tasks import maybe_queue_stale_sync
         from transit.services.schedule_phase import resolve_dataset
+
+        # The backstop for a sync that silently stopped working. It looks
+        # at most once every 15 minutes and never fails this search.
+        maybe_queue_stale_sync(request.island)
 
         payload = search_journeys_v3(
             origin=origin,

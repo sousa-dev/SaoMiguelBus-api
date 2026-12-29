@@ -21,7 +21,7 @@ from django.test import TestCase, override_settings
 from django.utils import timezone
 
 from azoresbus.models import SyncRun
-from azoresbus.services_sync import reclaim_stale_runs
+from azoresbus.services_sync import STALE_RUN_MINUTES, reclaim_stale_runs
 from tenancy.services import get_or_create_default_island
 
 LOC_MEM_CACHE = {
@@ -44,7 +44,7 @@ class ReclaimStaleRunsTests(TestCase):
         )
 
     def test_an_orphaned_running_row_is_marked_partial(self):
-        run = self._run(minutes_ago=90)
+        run = self._run(minutes_ago=STALE_RUN_MINUTES + 20)
 
         reclaimed = reclaim_stale_runs(self.island)
 
@@ -88,7 +88,7 @@ class ReclaimStaleRunsTests(TestCase):
         from azoresbus.tasks import acquire_sync_lock
 
         self.assertTrue(acquire_sync_lock())      # simulate the dead worker's lock
-        self._run(minutes_ago=90)
+        self._run(minutes_ago=STALE_RUN_MINUTES + 20)
 
         reclaim_stale_runs(self.island)
 

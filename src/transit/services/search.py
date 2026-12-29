@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
-from datetime import datetime, time
+from datetime import datetime, time, timedelta
+
+from django.db.models import Exists, OuterRef, Q
 
 from azoresbus.services_stops import build_azoresbus_area_index
 from tenancy.services import get_active_island
@@ -18,7 +20,7 @@ from transit.models import (
 )
 from transit.services.legacy_import import clean_string
 from transit.services.matcher import select_pair
-from transit.services.schedule_phase import resolve_dataset
+from transit.services.schedule_phase import resolve_dataset, today_in_azores
 
 
 def get_type_of_day(day: datetime, is_holiday: bool) -> str:
@@ -49,33 +51,85 @@ def eligible_trips(queryset, *, day_type: str | None, on_date=None):
                 five of Mon-Fri, so a partial-week journey (112 is Tue/Thu only)
                 is omitted rather than offered on a day it does not run.
                 Under-inclusive is the right failure for transit: showing a bus
-                that is not coming strands someone at a stop.
-    """
-    from django.db.models import Q
+                that is not coming strands someone at a stop. The season and
+                any cancellation are read on the next date of that type.
 
+    With both, `day_type` decides the weekday, so a holiday (SUNDAY on a
+    Tuesday) starts from the Sunday set and then takes that date's exceptions:
+    on 1 January the operator runs nothing at all.
+    """
     if on_date is not None:
-        weekday_field = ServicePattern.WEEKDAY_FIELDS[on_date.weekday()]
-        return (
-            queryset.filter(**{f'service__{weekday_field}': True})
-            .filter(
-                Q(service__start_date__isnull=True)
-                | Q(service__start_date__lte=on_date)
-            )
-            .filter(
-                Q(service__end_date__isnull=True)
-                | Q(service__end_date__gte=on_date)
-            )
-            .exclude(
-                service__exceptions__date=on_date,
-                service__exceptions__exception_type=ServiceException.REMOVED,
-            )
+        weekday = 6 if day_type == Calendar.SUNDAY else on_date.weekday()
+        regular = Q(**{f'service__{ServicePattern.WEEKDAY_FIELDS[weekday]}': True})
+        return queryset.filter(
+            (regular & _in_season(on_date) & ~_has_exception(
+                on_date, ServiceException.REMOVED))
+            | _has_exception(on_date, ServiceException.ADDED)
         )
 
-    for weekday in DAY_TYPE_TO_WEEKDAYS.get(day_type, ()):
+    weekdays = DAY_TYPE_TO_WEEKDAYS.get(day_type, ())
+    if not weekdays:
+        return queryset
+    for weekday in weekdays:
         queryset = queryset.filter(
             **{f'service__{ServicePattern.WEEKDAY_FIELDS[weekday]}': True}
         )
-    return queryset
+    reference = next_date_of_type(day_type)
+    return queryset.filter(
+        _in_season(reference)
+        & ~_has_exception(reference, ServiceException.REMOVED)
+    )
+
+
+def _in_season(day) -> Q:
+    return (
+        (Q(service__start_date__isnull=True) | Q(service__start_date__lte=day))
+        & (Q(service__end_date__isnull=True) | Q(service__end_date__gte=day))
+    )
+
+
+def _has_exception(day, kind: int) -> Exists:
+    """One row matching BOTH date and type, which a joined exclude() is not."""
+    return Exists(ServiceException.objects.filter(
+        service=OuterRef('service'), date=day, exception_type=kind,
+    ))
+
+
+def next_date_of_type(day_type: str):
+    """The date a client that only says `sunday` most likely means.
+
+    Clients compute the type from a date and a holiday list, so on a holiday
+    `sunday` means today. On any other day it means the next real Sunday.
+    """
+    today = today_in_azores()
+    if (
+        day_type == Calendar.SUNDAY
+        and Holiday.objects.filter(date=today).exists()
+    ):
+        return today
+    horizon = [today + timedelta(days=n) for n in range(15)]
+    holidays = set(
+        Holiday.objects.filter(date__in=horizon).values_list('date', flat=True)
+    )
+    matching = [
+        day for day in horizon
+        if day.weekday() in DAY_TYPE_TO_WEEKDAYS[day_type]
+    ]
+    return next((day for day in matching if day not in holidays), matching[0])
+
+
+def regular_trips(queryset):
+    """Trips a client with no calendar at all may be given (v1 payloads).
+
+    Those payloads reduce a trip to weekday/saturday/sunday. A retired or
+    out-of-season journey has no true bucket there, so it is left out.
+    """
+    runs = Q()
+    for name in ServicePattern.WEEKDAY_FIELDS:
+        runs |= Q(**{f'service__{name}': True})
+    return queryset.filter(
+        Q(service__isnull=True) | (runs & _in_season(today_in_azores()))
+    )
 
 
 def normalize_origin(origin: str) -> str:
@@ -236,11 +290,9 @@ def search_routes(
             parsed = datetime.strptime(day, '%Y-%m-%d')
             on_date = parsed.date()
             is_holiday = Holiday.objects.filter(date=on_date).exists()
+            # SUNDAY on a holiday; the date is kept so that day's own
+            # exceptions still apply (see eligible_trips).
             service_type = get_type_of_day(parsed, is_holiday)
-            if is_holiday:
-                # Upstream resolves a holiday to its Sunday set, so eligibility
-                # is evaluated as a Sunday rather than by the calendar weekday.
-                on_date = None
         except ValueError:
             service_type = day.upper()
 

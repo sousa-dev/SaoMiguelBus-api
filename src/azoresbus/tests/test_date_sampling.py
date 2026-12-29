@@ -143,17 +143,31 @@ class BudgetTests(SimpleTestCase):
         )
         self.assertLess(len(incremental.all_dates), len(full.all_dates))
 
-    def test_a_full_sample_stays_near_the_planned_16_dates(self):
-        full = build_sample(
-            today=date(2026, 9, 9), holidays=HOLIDAYS, full=True,
-        )
-        self.assertLessEqual(
-            len(full.all_dates), 20,
-            '55 routes x this many dates drives the request budget',
-        )
+    def test_a_full_sample_fits_the_request_budget(self):
+        """57 routes x dates + ~1,300 details must stay under the 4,000 cap."""
+        for today in (date(2026, 9, 9), date(2026, 12, 29), date(2027, 4, 20)):
+            full = build_sample(today=today, holidays=HOLIDAYS, full=True)
+            self.assertLessEqual(len(full.rule_dates), 20)
+            self.assertLess(57 * len(full.all_dates) + 1300, 3600)
 
     def test_dates_are_unique_and_sorted(self):
         sample = build_sample(
             today=date(2026, 9, 9), holidays=HOLIDAYS, full=True,
         )
         self.assertEqual(sample.all_dates, sorted(set(sample.all_dates)))
+
+
+class DailyWindowTests(SimpleTestCase):
+    """The dates riders ask about are observed, not inferred."""
+
+    def test_every_day_of_the_next_two_weeks_is_fetched(self):
+        sample = build_sample(today=date(2026, 12, 29), holidays=HOLIDAYS)
+        self.assertEqual(sample.daily_dates[0], date(2026, 12, 29))
+        self.assertEqual(sample.daily_dates[-1], date(2027, 1, 12))
+        self.assertIn(date(2027, 1, 1), sample.all_dates)
+
+    def test_the_daily_window_is_never_weekday_evidence(self):
+        """30 December runs the school-break timetable, not the term one."""
+        sample = build_sample(today=date(2026, 12, 29), holidays=HOLIDAYS)
+        self.assertNotIn(date(2026, 12, 30), sample.rule_dates)
+        self.assertNotIn(date(2026, 12, 30), sample.weekday_evidence_dates)

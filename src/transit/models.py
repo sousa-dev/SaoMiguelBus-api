@@ -64,6 +64,11 @@ class Calendar(TenantScopedModel):
         return self.service_type
 
 
+# The pattern of a journey the operator no longer lists: no weekday, so it runs
+# on no date and in no day type.
+RETIRED_SERVICE_KEY = 'svc_retired'
+
+
 class ServicePattern(TenantScopedModel):
     """Which dates a set of trips operates on. GTFS calendar + calendar_dates.
 

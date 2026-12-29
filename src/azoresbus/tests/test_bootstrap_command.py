@@ -22,6 +22,7 @@ from django.core.management import call_command
 from django.test import TestCase, override_settings
 
 from azoresbus.models import SyncRun
+from azoresbus.services_sync import RULES_VERSION
 from tenancy.services import get_or_create_default_island
 from transit.models import DATASET_AZORESBUS, Calendar, Line, Operator, Trip
 
@@ -82,6 +83,7 @@ class BootstrapCommandTests(TestCase):
         SyncRun.objects.create(
             island=self.island, kind=SyncRun.KIND_SCHEDULES,
             status=SyncRun.STATUS_COMPLETED,
+            stats={'rules_version': RULES_VERSION},
         )
         TariffSnapshot.objects.create(
             island=self.island, source_url='https://x',
@@ -93,6 +95,16 @@ class BootstrapCommandTests(TestCase):
         mock_queue.assert_not_called()
         mock_tariffs.assert_not_called()
         self.assertIn('up to date', output.lower())
+
+    @patch('azoresbus.management.commands.bootstrap_azoresbus.queue_sync')
+    def test_rules_from_an_older_version_are_rebuilt_on_deploy(self, mock_queue):
+        self._make_azoresbus_trip()
+        SyncRun.objects.create(
+            island=self.island, kind=SyncRun.KIND_SCHEDULES,
+            status=SyncRun.STATUS_COMPLETED, stats={'journey_count': 900},
+        )
+        self._run()
+        self.assertTrue(mock_queue.call_args.kwargs['full'])
 
     @patch('azoresbus.management.commands.bootstrap_azoresbus.queue_sync')
     def test_queues_when_trips_exist_but_no_run_ever_succeeded(self, mock_queue):

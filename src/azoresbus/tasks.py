@@ -19,7 +19,13 @@ logger = logging.getLogger(__name__)
 # One sync at a time, per 02 §4.6. The sampling sync is long, so the TTL is
 # generous; a stuck run should block a second one rather than double the load.
 SYNC_LOCK_KEY = 'azoresbus:sync:lock'
-SYNC_LOCK_TTL = 45 * 60
+SYNC_LOCK_TTL = 100 * 60
+
+# About 2,900 paced requests. The global 25/30-minute Celery limits would kill a
+# full run near its end, every week, leaving old timetables in place. Both stay
+# below the lock's TTL.
+SYNC_SOFT_TIME_LIMIT = 85 * 60
+SYNC_TIME_LIMIT = 90 * 60
 
 
 def acquire_sync_lock() -> bool:
@@ -62,7 +68,11 @@ def queue_tariffs(*, island_key: str | None = None) -> dict:
     return {'queued': True, 'task_id': str(result.id)}
 
 
-@shared_task(name='azoresbus.sync_schedules')
+@shared_task(
+    name='azoresbus.sync_schedules',
+    soft_time_limit=SYNC_SOFT_TIME_LIMIT,
+    time_limit=SYNC_TIME_LIMIT,
+)
 def sync_schedules_task(island_key: str | None = None, full: bool = False) -> dict:
     """Run a real sync. Same code path as `manage.py sync_azoresbus`.
 
@@ -102,7 +112,7 @@ def sync_schedules_task(island_key: str | None = None, full: bool = False) -> di
                                      island.key)
                     results[island.key] = 'failed'
     finally:
-        # Always release, or a crashed run wedges every later trigger for 45min.
+        # Always release, or a crashed run wedges every later trigger until its TTL.
         release_sync_lock()
 
     return {'status': 'ok', 'islands': results, 'full': full}
@@ -136,6 +146,12 @@ def sync_tariffs_task(island_key: str | None = None) -> dict:
 # -- lazy staleness backstop (02 §4.6) --------------------------------------
 
 SYNC_STALE_DAYS = config('AZORESBUS_SYNC_STALE_DAYS', default=10, cast=int)
+
+# The read path asks at most this often, and never piles a new attempt onto a
+# recent one that failed.
+STALE_CHECK_KEY = 'azoresbus:sync:stale-check'
+STALE_CHECK_SECONDS = 15 * 60
+STALE_RETRY_HOURS = 2
 
 
 # -- iOS Live Activity push (Uber-style live trip bar) ----------------------
@@ -263,9 +279,21 @@ def maybe_queue_stale_sync(island) -> bool:
 
     from django.utils import timezone
 
+    from azoresbus.management.commands.bootstrap_azoresbus import (
+        AZORESBUS_ISLANDS,
+    )
     from azoresbus.models import SyncRun
+    from azoresbus.services_sync import has_current_rules
+
+    if island.key not in AZORESBUS_ISLANDS:
+        return False
 
     try:
+        if not cache.add(
+            f'{STALE_CHECK_KEY}:{island.key}', 1, STALE_CHECK_SECONDS,
+        ):
+            return False
+
         latest = (
             SyncRun.objects.filter(
                 island=island,
@@ -277,10 +305,18 @@ def maybe_queue_stale_sync(island) -> bool:
         )
         if latest is not None:
             age = timezone.now() - latest.started_at
-            if age < timedelta(days=SYNC_STALE_DAYS):
+            if age < timedelta(days=SYNC_STALE_DAYS) and has_current_rules(latest):
                 return False
 
-        result = queue_sync(island_key=island.key, full=latest is None)
+        if SyncRun.objects.filter(
+            island=island,
+            kind=SyncRun.KIND_SCHEDULES,
+            started_at__gte=timezone.now() - timedelta(hours=STALE_RETRY_HOURS),
+        ).exists():
+            return False
+
+        # Full, because only a full run may retire journeys.
+        result = queue_sync(island_key=island.key, full=True)
         return bool(result.get('queued'))
     except Exception:
         logger.exception('azoresbus staleness backstop failed to enqueue')

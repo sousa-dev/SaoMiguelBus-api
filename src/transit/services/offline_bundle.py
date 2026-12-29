@@ -97,6 +97,8 @@ def compute_bundle_version(island: Island) -> str:
 
 def build_offline_bundle(island: Island) -> dict:
     """Self-contained transit dataset for offline route search."""
+    from transit.services.search import regular_trips
+
     holidays = [
         {'id': h.id, 'date': h.date.isoformat(), 'name': h.name}
         for h in Holiday.objects.all().order_by('date')
@@ -106,7 +108,9 @@ def build_offline_bundle(island: Island) -> dict:
         Stop.objects.filter(dataset=dataset).order_by('name')
     )
     trips = (
-        Trip.objects.filter(source=Trip.SOURCE_OPERATOR, dataset=dataset)
+        regular_trips(
+            Trip.objects.filter(source=Trip.SOURCE_OPERATOR, dataset=dataset),
+        )
         .select_related('line', 'calendar')
         .exclude(line__disabled=True)
     )
